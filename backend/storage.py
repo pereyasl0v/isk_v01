@@ -1076,6 +1076,15 @@ class Store:
             })
         return result
 
+    def snapshots_after(self,client,kind,last_id):
+        with self.db() as c:
+            rows=c.execute(
+                'SELECT id,at,payload FROM snapshots WHERE client=? AND kind=? AND id>? ORDER BY id',
+                (client,kind,last_id),
+            )
+            for row_id,at,payload in rows:
+                yield row_id,{'at':at,**self._decode_payload(payload)}
+
     def between(self,client,kind,at_from,at_to,limit=5000):
         with self.db() as c:
             rows=c.execute(

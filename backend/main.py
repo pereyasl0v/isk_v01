@@ -25,7 +25,7 @@ from .wildberries import Wildberries, WildberriesApiError
 from . import wb_slots
 from .storage import Store
 from .inventory import summarize, aggregate
-from .replenishment import calculate as replenishment_calculate
+from .replenishment import calculate as replenishment_calculate, first_stock_days
 from .market_search import router as market_router
 from .digitization import summarize as digitization_summarize
 from .digitization_cache import combine_digitization_days, download_digitization_day, requested_days, manual_digitization_latest_day
@@ -1264,7 +1264,7 @@ def replenishment(body:ReplenishmentParams,request:Request):
     if not history:
         raise HTTPException(409,'Сначала загрузите историю отправлений.')
     try:
-        return replenishment_calculate(inventory,history,body.window)
+        return replenishment_calculate(inventory,history,body.window,first_stock_days(store,client))
     except (ValueError,KeyError,TypeError):
         raise HTTPException(422,'Не удалось рассчитать прогноз: проверьте период и полноту данных.') from None
 

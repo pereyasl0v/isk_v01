@@ -1,5 +1,8 @@
+import tempfile
 import unittest
-from backend.replenishment import calculate
+from pathlib import Path
+from backend.replenishment import calculate, first_stock_days
+from backend.storage import Store
 from backend.ozon import Ozon
 
 def row(sku,w,n):
@@ -15,6 +18,7 @@ def sample():
  'analytics':[row(10,1,20),row(10,2,70)]}
  h={'since':'2026-06-01T00:00:00+03:00','to':'2026-10-10T12:00:00+03:00',
  'warehouse_attribution':True,'postings':[
+  posting('before-window',1,1,day='2026-06-10'),
   posting('a',1,5,day='2026-10-04'),posting('b',1,5,day='2026-10-06'),
   posting('c',1,4,day='2026-10-08'),posting('d',2,3,day='2026-10-04'),
   posting('e',2,2,day='2026-10-06'),posting('f',2,2,day='2026-10-08')]}
@@ -47,7 +51,7 @@ class ReplenishmentTests(unittest.TestCase):
   i,h=sample()
   h['postings']=[posting('only-sale',1,1,day='2026-10-05')]
   for days in (30,60,90):
-   p=calculate(i,h,days)['items'][0]
+   p=calculate(i,h,days,{'10':'2026-06-10'})['items'][0]
    w=next(w for w in p['warehouses'] if w['warehouse_id']=='1')
    self.assertEqual(w['analysis_days'],days)
    self.assertEqual(w['orders'],1)
@@ -61,10 +65,65 @@ class ReplenishmentTests(unittest.TestCase):
   h['postings']=[posting('only-sale',1,1,day='2026-10-05')]
   p=calculate(i,h,30)['items'][0]
   w=next(w for w in p['warehouses'] if w['warehouse_id']=='1')
-  self.assertEqual(w['analysis_days'],30)
+  self.assertEqual(w['analysis_days'],5)
   self.assertEqual(w['orders'],1)
   self.assertIsNone(w['rate'])
   self.assertEqual(w['state'],'unknown_rate')
+
+ def test_first_stock_index_reuses_snapshots_and_handles_older_imports(self):
+  with tempfile.TemporaryDirectory() as directory:
+   store=Store(Path(directory)/'test.sqlite3')
+   def save(client,at,available):
+    store.save(client,'inventory',{'at':at,'analytics':[row(10,1,available)]})
+   save('a','2026-09-01T10:00:00Z',0)
+   save('a','2026-11-24T21:05:00Z',3)
+   save('b','2026-09-01T10:00:00Z',2)
+   self.assertEqual(first_stock_days(store,'a'),{'10':'2026-11-25'})
+   self.assertEqual(first_stock_days(store,'b'),{'10':'2026-09-01'})
+   self.assertEqual(first_stock_days(store,'a'),{'10':'2026-11-25'})
+   save('a','2026-11-20T10:00:00Z',1)
+   self.assertEqual(first_stock_days(store,'a'),{'10':'2026-11-20'})
+
+ def test_new_sku_uses_trading_days_and_keeps_planning_horizon(self):
+  i,h=sample()
+  h['postings']=[
+   posting('first',1,2,day='2026-10-06'),posting('next',2,4,day='2026-10-08'),
+   posting('today',1,42,day='2026-10-10'),
+   posting('fbs',2,70,day='2026-09-01') | {'scheme':'FBS'},
+   posting('other',1,1,sku=20,day='2026-06-01')]
+  for window in (30,60,90):
+   for stock_days,days,basis in (({},4,'order'),({'10':'2026-10-05'},5,'stock')):
+    result=calculate(i,h,window,stock_days)
+    item=next(row for row in result['items'] if row['sku']=='10')
+    self.assertEqual(result['window'],window)
+    self.assertEqual(item['analysis_basis'],basis)
+    self.assertEqual(item['total']['analysis_days'],days)
+    self.assertEqual(item['total']['rate'],6/days)
+    for w in item['warehouses']:
+     self.assertEqual(w['analysis_days'],days)
+     self.assertEqual(w['rate'],w['units']/days)
+
+ def test_cancelled_order_establishes_availability_without_counting_units(self):
+  i,h=sample()
+  h['postings']=[posting('cancel',1,4,'cancelled',day='2026-10-02'),
+                 posting('sale',2,2,day='2026-10-08')]
+  item=calculate(i,h,90)['items'][0]
+  self.assertEqual(item['analysis_start'],'2026-10-02')
+  self.assertEqual(item['total']['rate'],2/8)
+
+ def test_new_listing_with_history_covering_its_lifetime(self):
+  i,h=sample()
+  h['since']='2026-10-03T00:00:00+03:00'
+  i['products'][0]['created_at']='2026-10-05T12:00:00+03:00'
+  h['postings']=[posting('sale',1,4,day='2026-10-06')]
+  self.assertEqual(calculate(i,h,90)['items'][0]['total']['rate'],1)
+
+ def test_first_observation_today_has_no_completed_day(self):
+  i,h=sample()
+  h['postings']=[posting('new',1,6,day='2026-10-10')]
+  item=calculate(i,h,90)['items'][0]
+  self.assertEqual(item['total']['analysis_days'],0)
+  self.assertIsNone(item['total']['rate'])
 
  def test_legacy_history_requires_reload(self):
   i,h=sample();h.pop('warehouse_attribution')
@@ -82,7 +141,7 @@ class ReplenishmentTests(unittest.TestCase):
   self.assertEqual(calculate(i,h,7)['items'][0]['total']['rate'],3)
  def test_no_orders_not_infinite_or_zero_days(self):
   i,h=sample();h['postings']=[]
-  p=calculate(i,h,7)['items'][0]
+  p=calculate(i,h,7,{'10':'2026-06-10'})['items'][0]
   self.assertEqual(p['total']['state'],'no_orders')
   self.assertIsNone(p['total']['days_left'])
  def test_insufficient_history(self):
@@ -102,7 +161,7 @@ class ReplenishmentTests(unittest.TestCase):
    posting('x1',1,28,day='2026-10-01'),
    posting('x2',1,28,day='2026-10-05'),
    posting('x3',1,28,day='2026-10-08')]
-  p=calculate(i,h,14)['items'][0]
+  p=calculate(i,h,14,{'10':'2026-06-10'})['items'][0]
   self.assertEqual(p['total']['available'],226)
   self.assertEqual(p['total']['rate'],6)
   self.assertAlmostEqual(p['total']['days_left'],226/6)
