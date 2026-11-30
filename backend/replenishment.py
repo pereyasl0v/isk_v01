@@ -53,7 +53,25 @@ def _sum_daily(daily,key,end,days):
     return sum(units for day,units in daily.get(key,{}).items() if start<=day<end)
 
 
-def calculate(snapshot,history,window):
+def first_stock_days(store,client):
+    """Index historical FBO availability once, including previously imported snapshots."""
+    key=(client,'replenishment','first_available_stock_v1')
+    cached=store.cache_get(*key) or {}
+    days=cached.get('days',{})
+    cursor=cached.get('last_id',0)
+    last_id=cursor
+    for last_id,snapshot in store.snapshots_after(client,'inventory',cursor):
+        day=parse(snapshot['at']).date().isoformat()
+        for row in snapshot.get('analytics') or []:
+            if row.get('sku') and (row.get('available_stock_count') or 0)>0:
+                sku=str(row['sku'])
+                days[sku]=min(day,days.get(sku,day))
+    if last_id!=cursor:
+        store.cache_put(*key,{'days':days,'last_id':last_id})
+    return days
+
+
+def calculate(snapshot,history,window,stock_days=None):
     if window not in WINDOWS:raise ValueError('Unsupported window')
     anchor=parse(snapshot['at'])
     start=parse(history['since'])
@@ -64,6 +82,9 @@ def calculate(snapshot,history,window):
     max_days=min(MAX_ANALYSIS_DAYS,window,coverage)
     history_begin=end-timedelta(days=max_days)
 
+    stock_activity={sku:datetime.fromisoformat(day).date() for sku,day in (stock_days or {}).items()}
+    first_activity=stock_activity.copy()
+    created_days={}
     warehouses={}
     names={}
     pairs={}
@@ -73,6 +94,11 @@ def calculate(snapshot,history,window):
         if p.get('sku'):
             k=str(p['sku'])
             skus.add(k)
+            if p.get('created_at'):
+                try:
+                    created_days[k]=parse(p['created_at']).date()
+                except (TypeError,ValueError,AttributeError):
+                    pass
             names[k]={'name':p.get('name',''),'offer_id':p.get('offer_id','')}
     for r in snapshot['stocks']:
         k=str(r['sku'])
@@ -103,6 +129,10 @@ def calculate(snapshot,history,window):
         if number in seen:continue
         seen.add(number)
         day=parse(posting['created_at']).date()
+        for product in posting['products']:
+            sku=str(product['sku'])
+            if int(product['quantity'])>0:
+                first_activity[sku]=min(day,first_activity.get(sku,day))
         if not history_begin<=day<end:continue
         w=posting.get('warehouse_id')
         if w:
@@ -125,18 +155,23 @@ def calculate(snapshot,history,window):
             else:
                 unassigned_daily[k][day]+=units
 
+    period_start=end-timedelta(days=window)
     rows=[]
     for k in sorted(skus):
-        # The selected interval is used unchanged for both sales velocity
-        # and the replenishment horizon (30, 60, or 90 days in the UI).
-        pooled_days=window
+        observed=first_activity.get(k)
+        observed_start=min(end,max(period_start,observed)) if observed else end
+        pooled_days=(end-observed_start).days
+        # A recently created listing cannot have earlier orders missing from a short history.
+        created=created_days.get(k)
+        covered=enough or (created is not None and observed is not None and first<=created<=observed)
+
         pooled_units,pooled_orders=_measure(total_daily,k,end,pooled_days)
         pooled_unknown=_sum_daily(unexpected_daily,k,end,pooled_days)
         pooled_unassigned=_sum_daily(unassigned_daily,k,end,pooled_days)
         pooled=estimate(
             sum(n for (sku,_),n in pairs.items() if sku==k) if any(sku==k for sku,_ in pairs) else None,
             pooled_units,pooled_days,pooled_orders,
-            enough and not pooled_unknown,anchor
+            covered and not pooled_unknown,anchor
         )
 
         # Only include warehouses that actually belong to this SKU:
@@ -149,12 +184,12 @@ def calculate(snapshot,history,window):
         )
         details=[]
         for w in sorted(sku_warehouses,key=lambda value:(warehouses.get(value,''),value)):
-            days=window
+            days=pooled_days
             units,orders=_measure(local_daily,(k,w),end,days)
             unassigned=_sum_daily(unassigned_daily,k,end,days)
             unexpected=_sum_daily(unexpected_daily,k,end,days)
             local_known=(
-                enough and history.get('warehouse_attribution',False)
+                covered and history.get('warehouse_attribution',False)
                 and not unassigned and not unexpected
             )
             details.append({
@@ -174,6 +209,8 @@ def calculate(snapshot,history,window):
         ))
         rows.append({
             'sku':k,**names[k],'warehouses':details,'total':pooled,
+            'analysis_start':observed_start.isoformat() if pooled_days else None,
+            'analysis_basis':('stock' if observed==stock_activity.get(k) else 'order') if observed else None,
             'missing_warehouse_units':pooled_unassigned,
             'unmatched_stock_warehouses':len(missing),
             'stock_scope':'analytics',
@@ -194,7 +231,6 @@ def calculate(snapshot,history,window):
         )
     if (anchor.date()-end).days>1:
         warnings.append('История отстаёт от остатков. Обновите оба набора данных.')
-    period_start=end-timedelta(days=window)
     return {
         'at':snapshot['at'],'history_at':history.get('at'),'window':window,
         'period_start':str(period_start),'period_end':str(end-timedelta(days=1)) if coverage else str(end),

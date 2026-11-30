@@ -704,7 +704,10 @@ class AuthApiTests(unittest.TestCase):
             'to':'2030-01-01T00:00:00+03:00','warehouse_attribution':True,'postings':[]})
         r=self.client.post('/api/replenishment',headers=HEAD,json={'window':14})
         self.assertEqual(r.status_code,200,r.text)
-        self.assertEqual(r.json()['items'][0]['total']['state'],'no_orders')
+        item=r.json()['items'][0]
+        self.assertEqual(item['total']['analysis_days'],0)
+        self.assertIsNone(item['total']['rate'])
+        self.assertEqual(item['analysis_basis'],'stock')
 
     def test_account_sync_updates_inventory_and_recent_history(self):
         account=self.connect()

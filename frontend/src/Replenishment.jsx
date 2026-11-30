@@ -164,6 +164,11 @@ export default function Replenishment({inv,hist,api}){
               <strong>{p.name}</strong>
               <div className="forecast-product-meta">
                 <span>Артикул: {p.article??'—'}</span>
+                {p.total.analysis_days<displayWindow&&<span>
+                  {p.total.rate!=null
+                    ? `${p.analysis_basis==='stock'?'С первого остатка FBO':'С первого заказа FBO'} · ${date(p.analysis_start)} · ${n(p.total.analysis_days)} дн.`
+                    : p.total.analysis_days===0?'Пока нет полных дней наблюдения':'Недостаточно истории для оценки скорости'}
+                </span>}
               </div>
             </div>
             <div className="forecast-product-total">
