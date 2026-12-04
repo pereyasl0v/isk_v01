@@ -56,7 +56,7 @@ export default function StockInventoryLayout({
   {!groups.length?<div className="empty"><Boxes size={34}/><h3>{emptyTitle}</h3><p>{emptyHelp}</p></div>:
    <div className="fbo-stock-list">{groups.map(group=><details className="stock-product-card" key={group.key}>
     <summary className="stock-product-summary">
-     <div className="stock-product-name"><strong>{group.name}</strong>{hasValue(group.article)&&<span>Артикул: {group.article}</span>}</div>
+     <div className="stock-product-name">{hasValue(group.name)&&<strong>{group.name}</strong>}{hasValue(group.article)&&<span>Артикул: {group.article}</span>}</div>
      <div className="stock-product-total">{hasValue(group.total)&&<>
       <strong>{format.format(group.total)} <small>ед.</small></strong><span>{totalLabel}</span>
      </>}</div>

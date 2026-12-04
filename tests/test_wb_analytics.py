@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from backend.wb_analytics import AnalyticsClient, forecast, summarize_finance
+from backend.wildberries import WildberriesApiError
 
 
 def report(report_id, for_pay, delivery, storage, processing, payable):
@@ -51,12 +52,25 @@ class WbAnalyticsTests(unittest.TestCase):
         client = AnalyticsClient('token')
         row = {'nmId': 10, 'chrtId': 12, 'warehouseId': 5, 'warehouseName': 'Склад WB РФ',
                'quantity': 0, 'inWayToClient': 0}
-        with patch.object(client, 'fetch', side_effect=[{'data': {'items': [row]}}, {}]):
-            result = client.stocks()['rows'][0]
+        with patch.object(client, 'fetch', side_effect=[{'data': {'items': [row]}}, {},
+             {'data': {'items': [{'nmID': 10, 'name': 'Размерный товар'}]}}]) as fetch:
+            data = client.stocks()
+        self.assertEqual(fetch.call_args.kwargs['body']['nmIDs'], [10])
+        self.assertEqual(data['products'], {'10': 'Размерный товар'})
+        result = data['rows'][0]
         self.assertEqual(result['warehouse_id'], '5')
         self.assertEqual(result['quantity'], 0)
         self.assertEqual(result['to_client'], 0)
         self.assertIsNone(result['from_client'])
+
+    def test_stock_snapshot_survives_a_rate_limit_on_names(self):
+        client = AnalyticsClient('token')
+        row = {'nmId': 10, 'chrtId': 12, 'quantity': 1}
+        with patch.object(client, 'fetch', side_effect=[{'data': {'items': [row]}}, {},
+                                                       WildberriesApiError('Лимит')]):
+            result = client.stocks()
+        self.assertEqual(result['rows'][0]['quantity'], 1)
+        self.assertEqual(result['products'], {})
 
     def test_forecast_does_not_assign_seller_orders_to_wb_warehouses(self):
         rows = [{'nmId': '10', 'model': 'FBW', 'quantity': 5},

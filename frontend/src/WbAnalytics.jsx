@@ -170,8 +170,8 @@ function WbStocks({stocks, articles, refresh, busy}) {
  for(const row of stocks?.rows||[]){
   if(mode!=='all'&&mode!==row.model)continue;
   const group=groups.get(row.nmId)||{
-   key:row.nmId,name:articles[row.nmId]||`Артикул WB ${row.nmId}`,
-   article:articles[row.nmId]?row.nmId:null,total:0,visible:[],
+   key:row.nmId,name:stocks.products?.[row.nmId]||articles[row.nmId],
+   article:row.nmId,total:0,visible:[],
   };
   group.total+=row.quantity;
   if(!only||row.quantity>0){

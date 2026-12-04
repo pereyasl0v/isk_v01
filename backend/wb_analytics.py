@@ -76,7 +76,32 @@ class AnalyticsClient(Wildberries):
                 if len(batch) < PAGE_SIZE:
                     break
                 offset += len(batch)
-        return {'rows': rows}
+        try:
+            products = self.stock_products(sorted({int(row['nmId']) for row in rows}))
+        except WildberriesApiError:
+            # Names are supplementary. A rate limit here must not discard the stocks.
+            products = {}
+        return {'rows': rows, 'products': products}
+
+    def stock_products(self, item_ids):
+        url = 'https://seller-analytics-api.wildberries.ru/api/v2/stocks-report/products/products'
+        day = str(today() - timedelta(days=1))
+        products = {}
+        for offset in range(0, len(item_ids), 1000):
+            ids = item_ids[offset:offset+1000]
+            payload = self.fetch(url, 'Аналитика', dict, interval=20, body={
+                'nmIDs': ids, 'currentPeriod': {'start': day, 'end': day},
+                'stockType': '', 'skipDeletedNm': False,
+                'orderBy': {'field': 'avgOrders', 'mode': 'asc'},
+                'availabilityFilters': ['deficient', 'actual', 'balanced', 'nonActual',
+                                        'nonLiquid', 'invalidData'],
+                'limit': len(ids), 'offset': 0,
+            })
+            for item in (payload.get('data') or {}).get('items') or []:
+                name = str(item.get('name') or '').strip()
+                if item.get('nmID') is not None and name:
+                    products[str(item['nmID'])] = name
+        return products
 
     def activity(self, start, end):
         daily = defaultdict(lambda: {'orders': 0, 'sales': 0, 'returns': 0})
@@ -192,6 +217,10 @@ class SyncJobs:
             api = AnalyticsClient(token)
             if kind == 'stocks':
                 payload = api.stocks()
+                previous = store.latest(f'wb:{account_id}', 'wb_stocks') or {}
+                known = {**(previous.get('products') or {}), **payload['products']}
+                payload['products'] = {row['nmId']: known[row['nmId']]
+                                       for row in payload['rows'] if row['nmId'] in known}
             else:
                 payload = getattr(api, kind)(start, end)
                 payload.update(start=str(start), end=str(end))
