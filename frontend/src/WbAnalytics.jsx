@@ -44,16 +44,19 @@ function Finance({data, accountId, Table}) {
    reportDays.add(new Date(day).toISOString().slice(0,10));
   }
  }
- const periodComplete = reportDays.size === (Date.parse(data.end) - Date.parse(data.start)) / 86400000 + 1;
+ const requestedDays = (Date.parse(data.end) - Date.parse(data.start)) / 86400000 + 1;
+ const periodComplete = reportDays.size === requestedDays;
  const complete = reports.every(report => report.detail);
  const covered = complete && items.every(row => costs[costKey(row)] !== undefined && costs[costKey(row)] !== '');
  const cogs = covered ? items.reduce((sum, row) => sum + row.quantity * Number(costs[costKey(row)]), 0) : null;
- const profit = covered && periodComplete && tax !== '' && expenses !== '' ? totals.payable - cogs - Number(tax) - Number(expenses) : null;
+ const profit = covered && tax !== '' && expenses !== '' ? totals.payable - cogs - Number(tax) - Number(expenses) : null;
  const realized = totals.sales;
  const margin = profit != null && realized ? number(profit / realized * 100) + '%' : undefined;
  const quantity = complete ? items.reduce((sum,row)=>sum+row.quantity,0) : null;
  const metrics = [
-  {label:'Чистая прибыль/Марж-сть', value:profit, note:margin, icon:Boxes},
+  {label:periodComplete?'Чистая прибыль/Марж-сть':'Чистая прибыль (предварительно)',
+   value:profit, note:periodComplete?margin:[`Отчёты за ${reportDays.size} из ${requestedDays} дн.`, margin].filter(Boolean).join(' · '),
+   icon:Boxes},
   {label:'Реализация', value:realized, note:quantity == null ? undefined : number(quantity)+' шт.'},
   {label:'К перечислению за товар', value:totals.for_pay},
   {label:'К оплате по отчётам WB', value:totals.payable},
@@ -66,7 +69,7 @@ function Finance({data, accountId, Table}) {
  ].filter(metric=>Number.isFinite(metric.value));
  return <DigitizationLayout
   header={<>
-   {!periodComplete && <p className="notice" role="status">Отчёты WB покрывают {reportDays.size} дн. периода.</p>}
+   {!periodComplete && <p className="notice" role="status">Отчёты WB покрывают {reportDays.size} из {requestedDays} дн. периода. Предварительная прибыль учитывает загруженные отчёты и введённые суммы налога и расходов целиком.</p>}
    {!complete && <p className="notice" role="status">По части отчётов доступны только итоговые суммы WB.</p>}
   </>}
   metrics={metrics.length>0&&metrics.map(metric=><Metric key={metric.label} {...metric}/>)}
