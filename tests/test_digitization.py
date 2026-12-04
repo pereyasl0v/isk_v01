@@ -28,6 +28,29 @@ def row(type_id, amount, quantity=0, seller_price=0, sku=None):
 
 
 class DigitizationTests(unittest.TestCase):
+    def test_warehouse_damage_compensation_is_income(self):
+        result = summarize({
+            'accrual_types': [{'id': 42, 'name': 'WarehouseDamage',
+                               'description': 'Брак по вине Ozon на складе'}],
+            'accrual_rows': [row(42, 138)],
+        })
+        self.assertEqual(result['metrics']['compensations'], 138)
+        self.assertEqual(result['metrics']['other_deductions'], 0)
+
+    def test_reconciliation_bypasses_session_and_persistent_finance_cache(self):
+        api = Ozon('123', 'key', transport=lambda path, payload: {'version': 'live'},
+                   cache_get=lambda namespace, key, ttl: {'version': 'cached'})
+        for path, payload in (
+            ('/v1/finance/accrual/types', {}),
+            ('/v1/finance/accrual/by-day', {'date': '2026-11-30'}),
+            ('/v1/finance/accrual/postings', {'posting_numbers': ['123-123-1']}),
+            ('/v1/finance/products/buyout', {'date_from': '2026-11-30', 'date_to': '2026-11-30'}),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(api.call(path, payload), {'version': 'cached'})
+                with api.fresh_finance_responses():
+                    self.assertEqual(api.call(path, payload), {'version': 'live'})
+
     def test_uploaded_reports_reference_totals(self):
         snapshot = {
             'since': '2026-09-30',

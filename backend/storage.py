@@ -61,6 +61,10 @@ class Store:
                 client TEXT NOT NULL,
                 day TEXT NOT NULL,
                 PRIMARY KEY(client,day))''')
+            c.execute("""CREATE TABLE IF NOT EXISTS digitization_month_reconciliations (
+                client TEXT NOT NULL, month TEXT NOT NULL,
+                attempted_on TEXT NOT NULL, completed INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(client,month))""")
             # API cache is only an acceleration layer. Daily digitization facts are
             # the durable local analytical source and are intentionally not purged.
             c.execute('DELETE FROM api_cache WHERE updated_at < ?', (time.time()-370*86400,))
@@ -360,6 +364,25 @@ class Store:
                 AND NOT EXISTS (SELECT 1 FROM digitization_morning_attempts m
                                 WHERE m.client='account:'||a.id AND m.day=?)""",
                 (day,day)).fetchall()
+
+    def accounts_due_for_month_reconciliation(self, first, last, today):
+        with self.db() as c:
+            return c.execute("""SELECT a.id,a.user_id FROM ozon_accounts a
+                JOIN users u ON u.id=a.user_id
+                WHERE u.is_active=1 AND a.connected=1 AND a.api_key_ciphertext IS NOT NULL
+                AND EXISTS (SELECT 1 FROM digitization_days d
+                            WHERE d.client='account:'||a.id AND d.day BETWEEN ? AND ?)
+                AND NOT EXISTS (SELECT 1 FROM digitization_month_reconciliations m
+                                WHERE m.client='account:'||a.id AND m.month=?
+                                AND (m.completed=1 OR m.attempted_on>=?))""",
+                (first,last,first,today)).fetchall()
+
+    def claim_month_reconciliation(self, client, month, today):
+        with self.db() as c:
+            return c.execute("""INSERT INTO digitization_month_reconciliations(client,month,attempted_on)
+                VALUES (?,?,?) ON CONFLICT(client,month) DO UPDATE SET attempted_on=excluded.attempted_on
+                WHERE completed=0 AND attempted_on<excluded.attempted_on""",
+                (client,month,today)).rowcount==1
 
     def claim_morning_digitization(self,client,day):
         with self.db() as c:
@@ -1004,15 +1027,19 @@ class Store:
         return int(row[0] or 0)
 
     def save_digitization_day(self,client,day,data):
-        day=str(day)
-        payload=self._encode_payload(data)
+        return self.save_digitization_days(client, [(day, data)])
+
+    def save_digitization_days(self, client, days, reconciled_month=None):
         at=datetime.now(timezone.utc).isoformat()
+        rows=[(str(client),str(day),at,self._encode_payload(data)) for day,data in days]
         with self.db() as c:
-            c.execute('''INSERT INTO digitization_days(client,day,updated_at,payload)
-                         VALUES (?,?,?,?)
-                         ON CONFLICT(client,day) DO UPDATE SET
-                         updated_at=excluded.updated_at,payload=excluded.payload''',
-                      (str(client),day,at,payload))
+            c.executemany('''INSERT INTO digitization_days(client,day,updated_at,payload)
+                             VALUES (?,?,?,?)
+                             ON CONFLICT(client,day) DO UPDATE SET
+                             updated_at=excluded.updated_at,payload=excluded.payload''', rows)
+            if reconciled_month is not None:
+                c.execute("""UPDATE digitization_month_reconciliations SET completed=1
+                             WHERE client=? AND month=?""", (client,reconciled_month))
         return at
 
     def digitization_days_between(self,client,date_from,date_to):

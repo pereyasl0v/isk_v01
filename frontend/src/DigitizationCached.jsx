@@ -328,6 +328,12 @@ export default function DigitizationCached({state,digi,act}){
        </aside>
       </div></>}
      </div>
+     <button
+      type="button"
+      className="primary"
+      disabled={!state||state.job?.running||invalid||!dateFrom||!dateTo||dateFrom>maxClosedDay}
+      onClick={()=>act('/digitization/sync',{date_from:dateFrom,date_to:dateTo,reconcile:true})}
+     >Пересверить период</button>
     </div>
     <div className={'digitization-cache-status '+(rateLimitWaiting?'ozon-retry-wait':cacheState.loading||automaticBusy?'loading':cacheState.daily?'hit':legacy?'legacy':'miss')}>
      {rateLimitWaiting?<Clock3 size={16}/>:cacheState.loading||automaticBusy?<span className="modern-loader-ring" aria-hidden="true"/>:cacheState.daily?<CircleCheck size={15}/>:<Database size={15}/>}

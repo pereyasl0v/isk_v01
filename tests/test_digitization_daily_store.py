@@ -35,6 +35,20 @@ class DigitizationDailyStoreTests(unittest.TestCase):
             'local_daily_source': True,
         }
 
+    def test_month_reconciliation_replaces_days_and_records_success(self):
+        month = '2026-11-01'
+        day = '2026-11-30'
+        self.store.save_digitization_day(self.client, day, self.day(day, revenue=100))
+        self.assertTrue(self.store.claim_month_reconciliation(self.client, month, '2026-12-09'))
+        self.assertFalse(self.store.claim_month_reconciliation(self.client, month, '2026-12-09'))
+        self.assertTrue(self.store.claim_month_reconciliation(self.client, month, '2026-12-10'))
+
+        self.store.save_digitization_days(self.client, [(day, self.day(day, revenue=138))],
+                                          reconciled_month=month)
+        self.assertFalse(self.store.claim_month_reconciliation(self.client, month, '2026-12-11'))
+        rows = self.store.digitization_days_between(self.client, month, day)
+        self.assertEqual([row['sales_facts']['revenue'] for row in rows], [138])
+
     def test_one_month_supports_arbitrary_subperiod_without_period_snapshot(self):
         for day, revenue in [('2026-09-01', 100), ('2026-09-02', 200), ('2026-09-03', 300)]:
             self.store.save_digitization_day(self.client, day, self.day(day, revenue=revenue))

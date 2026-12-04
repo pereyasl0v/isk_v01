@@ -271,15 +271,31 @@ class Ozon:
         progress('Ограничение Ozon снято, продолжаем загрузку выбранного периода…')
         return True
 
+    @contextmanager
+    def fresh_finance_responses(self):
+        old = getattr(self._rate_limit_recovery, 'fresh_finance', False)
+        self._rate_limit_recovery.fresh_finance = True
+        try:
+            yield
+        finally:
+            self._rate_limit_recovery.fresh_finance = old
+
     def call(self, path, payload):
         if path not in ALLOWED:
             raise ApiError('Операция не разрешена модулем чтения.')
 
         session_key = self._cache_key(path, payload)
-        if session_key is not None and session_key in self._response_cache:
+        fresh = (path in {
+            '/v1/finance/accrual/by-day', '/v1/finance/accrual/types',
+            '/v1/finance/accrual/postings', '/v1/finance/products/buyout',
+        } and getattr(self._rate_limit_recovery, 'fresh_finance', False))
+        if not fresh and session_key is not None and session_key in self._response_cache:
             return self._response_cache[session_key]
 
-        cached,persistent_key=self._read_persistent_cache(path,payload)
+        if fresh:
+            cached, persistent_key = None, self._persistent_cache_key(path, payload)
+        else:
+            cached, persistent_key = self._read_persistent_cache(path, payload)
         if cached is not None:
             if session_key is not None:
                 self._response_cache[session_key]=cached

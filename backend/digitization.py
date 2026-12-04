@@ -49,6 +49,7 @@ RUSSIAN_BUCKETS = {
     'размещение товаров на складе': STORAGE_BUCKET,
     'стоимость размещения': STORAGE_BUCKET,
     'хранение': STORAGE_BUCKET,
+    'брак по вине ozon на складе': COMPENSATION_BUCKET,
 }
 
 

@@ -283,6 +283,7 @@ class History(BaseModel):
 class DigitizationParams(BaseModel):
     date_from:date
     date_to:date
+    reconcile:bool=False
 
 
 class SalesParams(BaseModel):
@@ -709,7 +710,8 @@ def sync_order_days(api,first,today,previous,progress):
             'by_sku':sorted(by_sku,key=lambda row:(str(row['sku']),row['date']))}
 
 
-def launch(s,kind,days=90,date_from=None,date_to=None,backfill=True,morning=False):
+def launch(s,kind,days=90,date_from=None,date_to=None,backfill=True,morning=False,
+           reconcile=False,monthly_reconciliation=None):
     def progress(message):
         with lock:
             s['job']['message']=message
@@ -742,6 +744,9 @@ def launch(s,kind,days=90,date_from=None,date_to=None,backfill=True,morning=Fals
             earliest=today-timedelta(days=90)
             sales_first=max(earliest,min(requested_first,date.fromisoformat(oldest)))
         if morning and not store.claim_morning_digitization(s['client'],date_from.isoformat()):
+            return {'started':False}
+        if monthly_reconciliation and not store.claim_month_reconciliation(
+                s['client'],date_from.isoformat(),monthly_reconciliation):
             return {'started':False}
         s['job']={'kind':kind,'running':True,'message':'Подключаемся к Ozon…',
                   'error':None,'retry_at':None}
@@ -859,16 +864,35 @@ def launch(s,kind,days=90,date_from=None,date_to=None,backfill=True,morning=Fals
                 # fails or is missed, allow a manual retry after 08:00.
                 manual_last=manual_digitization_latest_day(datetime.now(MOSCOW_TZ))
                 target_last=effective_last if morning else min(effective_last,manual_last)
-                target_days=store.digitization_missing_days(
-                    s['client'],first.isoformat(),target_last.isoformat()
-                )
-                if target_days:
-                    progress(f'Догружаем только отсутствующие дни: {len(target_days)}.')
-                for index,day_text in enumerate(target_days,1):
-                    day=date.fromisoformat(day_text)
-                    progress(f'День {index}/{len(target_days)} · {day_text}')
-                    daily=download_digitization_day(s['api'],day,progress)
-                    store.save_digitization_day(s['client'],day_text,daily)
+                if reconcile:
+                    target_days=requested_days(first,target_last)
+                    progress(f'Пересверяем начисления за {len(target_days)} дн.')
+                else:
+                    target_days=store.digitization_missing_days(
+                        s['client'],first.isoformat(),target_last.isoformat()
+                    )
+                    if target_days:
+                        progress(f'Догружаем только отсутствующие дни: {len(target_days)}.')
+                refreshed=[]
+                fresh_finance=s['api'].fresh_finance_responses() if reconcile else nullcontext()
+                with fresh_finance:
+                    for index,day_text in enumerate(target_days,1):
+                        day=date.fromisoformat(day_text)
+                        progress(f'День {index}/{len(target_days)} · {day_text}')
+                        daily=download_digitization_day(s['api'],day,progress)
+                        if reconcile:
+                            # Avoid replacing a known period with partial financial data.
+                            if daily.get('buyout_error'):
+                                raise ApiError(f'Не удалось пересверить выкупы за {day_text}: '
+                                               + daily['buyout_error'])
+                            refreshed.append((day_text,daily))
+                        else:
+                            store.save_digitization_day(s['client'],day_text,daily)
+                if refreshed:
+                    store.save_digitization_days(
+                        s['client'],refreshed,
+                        reconciled_month=first.isoformat() if monthly_reconciliation else None,
+                    )
 
                 coverage=store.digitization_coverage(
                     s['client'],first.isoformat(),effective_last.isoformat()
@@ -981,10 +1005,28 @@ def schedule_morning_digitization(now):
                 logging.getLogger(__name__).warning('Не удалось запустить утреннюю оцифровку: %s',exc.detail)
 
 
+def schedule_month_reconciliation(now):
+    if not ENCRYPTION_KEY or now.day < 9 or now.hour < 8:
+        return
+    today=now.date().isoformat()
+    last=now.date().replace(day=1)-timedelta(days=1)
+    first=last.replace(day=1)
+    for account_id,user_id in store.accounts_due_for_month_reconciliation(
+            first.isoformat(),last.isoformat(),today):
+        try:
+            launch(account_runtime(account_id,user_id),'digitization',date_from=first,
+                   date_to=last,reconcile=True,monthly_reconciliation=today)
+        except HTTPException as exc:
+            if exc.status_code!=409:
+                logging.getLogger(__name__).warning('Не удалось запустить сверку месяца: %s',exc.detail)
+
+
 def run_digitization_schedule(stop):
     while not stop.is_set():
         try:
-            schedule_morning_digitization(datetime.now(MOSCOW_TZ))
+            now=datetime.now(MOSCOW_TZ)
+            schedule_morning_digitization(now)
+            schedule_month_reconciliation(now)
         except Exception:
             logging.getLogger(__name__).exception('Ошибка расписания оцифровки')
         stop.wait(60-time.time()%60)
@@ -1136,7 +1178,8 @@ def sync_history(body:History,request:Request):
 def sync_digitization(body:DigitizationParams,request:Request):
     if body.date_to < body.date_from:
         raise HTTPException(422,'Дата окончания не может быть раньше даты начала.')
-    return launch(current(request),'digitization',date_from=body.date_from,date_to=body.date_to)
+    return launch(current(request),'digitization',date_from=body.date_from,date_to=body.date_to,
+                  reconcile=body.reconcile)
 
 @app.get('/api/inventory')
 def inventory(request:Request):
