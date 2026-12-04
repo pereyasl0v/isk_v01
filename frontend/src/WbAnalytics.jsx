@@ -1,3 +1,4 @@
+import WbSupplyPlan from './WbSupplyPlan';
 import StockInventoryLayout from './StockInventoryLayout';
 import {DigitizationLayout, DigitizationPage, DigitizationPeriodCard, DigitizationSection, Metric} from './DigitizationLayout';
 import {useEffect, useState} from 'react';
@@ -8,7 +9,6 @@ import {salesSelectionWindow} from './sales-chart-range.mjs';
 const format = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 2});
 const number = value => value == null ? '—' : format.format(value);
 const money = value => value == null ? '—' : number(value) + ' ₽';
-const sections = {overview: 'Обзор', forecast: 'Прогноз пополнения'};
 const dateFormat = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Europe/Moscow'});
 
 function initialPeriod(section) {
@@ -207,7 +207,6 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
  const [data, setData] = useState(null);
  const [busy, setBusy] = useState(false);
  const [error, setError] = useState('');
- const [lead, setLead] = useState(14);
  const running = Boolean(data?.job?.running);
 
  useEffect(() => {
@@ -240,7 +239,7 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
   }
  }
 
- const activeData = data?.[section === 'overview' || section === 'forecast' ? 'activity' : section];
+ const activeData = data?.activity;
  const lock = busy || running;
  const validPeriod = period.from && period.to && period.from <= period.to;
  const activity = data?.activity;
@@ -252,7 +251,6 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
  }
  const buttons = {
   overview: [['activity','Обновить заказы и продажи'],['stocks','Обновить остатки']],
-  forecast: [['activity','Обновить заказы'],['stocks','Обновить остатки']],
  };
  if(section==='finance'){
   const finance=data?.finance;
@@ -282,18 +280,16 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
   <WbStocks stocks={data?.stocks} articles={data?.activity?.articles||{}}
    refresh={()=>sync('stocks')} busy={lock}/>
  </>;
+ if(section==='forecast')return <WbSupplyPlan data={data} period={period} setPeriod={setPeriod}
+  busy={lock} error={error||data?.job?.error} refresh={sync}/>;
  return <>
   <header className="overview-heading">
-   <div><h1>{section==='overview'?'Обзор кабинета':sections[section]}</h1>
+   <div><h1>Обзор кабинета</h1>
     {section==='overview'&&<p className="muted mt-2">Продажи и остатки Wildberries</p>}
     <p className="muted">{activeData?.start && `Данные за ${activeData.start} — ${activeData.end}`}
      {activeData?.at && ` · обновлено ${new Date(activeData.at).toLocaleString('ru-RU')}`}</p>
    </div>
    <div className="flex flex-wrap gap-2 items-center">
-    {section !== 'stocks' && section !== 'overview' && <>
-     <input type="date" aria-label="Начало периода" value={period.from} onChange={e=>setPeriod({...period,from:e.target.value})}/>
-     <input type="date" aria-label="Конец периода" value={period.to} onChange={e=>setPeriod({...period,to:e.target.value})}/>
-    </>}
     {buttons[section].map(([kind,label])=><button key={kind} className="primary" type="button"
      disabled={lock || (kind!=='stocks' && !validPeriod)} onClick={()=>sync(kind)}>{label} <RefreshCw size={16}/></button>)}
    </div>
@@ -303,18 +299,6 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
   {section === 'overview' && <WbOverview key={accountId + (activity?.by_item?'items':'all')}
    activity={activity} stocks={data?.stocks} period={period} days={days}
    setDays={selectOverviewDays} Table={Table} Card={Card} SalesChart={SalesChart}/>}
-  {section === 'forecast' && <section className="panel">
-   <h2>Запас по артикулам и модели продаж</h2>
-   <p className="muted">{activity
-    ? `Темп заказов без отмен за ${activity.start} — ${activity.end}. Остатки суммируются по складам каждой модели. Темп рассчитан по календарным дням.`
-    : 'Загрузите заказы и актуальные остатки для расчёта.'}</p>
-   {data?.stocks?.at && <p className="muted">Остатки на {new Date(data.stocks.at).toLocaleString('ru-RU')}.</p>}
-   <label className="field">Срок пополнения, дней<input type="number" min="0" step="1" value={lead} onChange={e=>setLead(e.target.value)}/></label>
-   <Table rows={data?.forecast || []} columns={[
-    ['nmId','Артикул WB'],['model','Модель'],['stock','Остаток',number],['orders','Заказы за период',number],
-    ['days_left','Дней запаса',number],
-    ['decision','Пополнение',(_,r)=>r.days_left==null?'—':r.days_left<=Number(lead)?'Проверить поставку':'Запаса хватает'],
-   ]}/>
-  </section>}
+
  </>;
 }

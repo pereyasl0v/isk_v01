@@ -1,3 +1,4 @@
+import ForecastProductCard from './ForecastProductCard';
 import React,{useEffect,useMemo,useState} from 'react';
 
 const n=v=>v===null||v===undefined?'—':new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(v);
@@ -158,19 +159,12 @@ export default function Replenishment({inv,hist,api}){
         const plan=planWarehouses(p.warehouses,displayWindow);
         const planAvailable=plan.rows.length>0&&plan.rows.some(w=>w.replenishment_quantity!==null);
         const speed=combinedRate(p.warehouses);
-        return <details key={p.sku} className="forecast-product-card">
-          <summary className="forecast-product-summary">
-            <div className="forecast-product-main">
-              <strong>{p.name}</strong>
-              <div className="forecast-product-meta">
-                <span>Артикул: {p.article??'—'}</span>
-                {p.total.analysis_days<displayWindow&&<span>
-                  {p.total.rate!=null
-                    ? `${p.analysis_basis==='stock'?'С первого остатка FBO':'С первого заказа FBO'} · ${date(p.analysis_start)} · ${n(p.total.analysis_days)} дн.`
-                    : p.total.analysis_days===0?'Пока нет полных дней наблюдения':'Недостаточно истории для оценки скорости'}
-                </span>}
-              </div>
-            </div>
+        return <ForecastProductCard key={p.sku} name={p.name} article={p.article??'—'}
+          context={p.total.analysis_days<displayWindow&&<span>
+           {p.total.rate!=null
+             ? `${p.analysis_basis==='stock'?'С первого остатка FBO':'С первого заказа FBO'} · ${date(p.analysis_start)} · ${n(p.total.analysis_days)} дн.`
+             : p.total.analysis_days===0?'Пока нет полных дней наблюдения':'Недостаточно истории для оценки скорости'}
+          </span>} metrics={<>
             <div className="forecast-product-total">
               <strong>{n(p.total.available)} <small>ед.</small></strong>
               <span>Общий остаток</span>
@@ -188,10 +182,7 @@ export default function Replenishment({inv,hist,api}){
               <span>К отгрузке на {displayWindow} дней</span>
               {plan.unknown>0&&<small>{planAvailable?'Частично · ':''}{n(plan.unknown)} складов без данных</small>}
             </div>
-            <span className="forecast-expand-arrow">⌄</span>
-          </summary>
-
-          <div className="forecast-product-details">
+          </>}>
             {mode==='local'?<>
               <WarehouseList warehouses={p.warehouses} periodDays={displayWindow}/>
             </>:<>
@@ -211,8 +202,7 @@ export default function Replenishment({inv,hist,api}){
                 </div>
               </div>
             </>}
-          </div>
-        </details>;
+        </ForecastProductCard>;
       }) :
       <div className="empty">Не удалось загрузить прогноз. Попробуйте обновить данные.</div>
     }
