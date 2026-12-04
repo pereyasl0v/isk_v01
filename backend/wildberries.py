@@ -20,20 +20,29 @@ class Wildberries:
         self.api_token = str(api_token or "").strip()
 
     def _get(self, url, forbidden_message, response_type=dict, *, operation="проверить токен", missing_message=None):
+        return self._request(url, forbidden_message, response_type, operation=operation,
+                             missing_message=missing_message)
+
+    def _request(self, url, forbidden_message, response_type, *, operation, missing_message=None,
+                 params=None, body=None, allow_empty=False):
         if not self.api_token:
             raise WildberriesApiError("Введите API-токен Wildberries.")
         try:
-            response = httpx.get(
-                url,
-                headers={"Authorization": self.api_token},
-                timeout=10.0,
-                follow_redirects=False,
-            )
+            options = {"headers": {"Authorization": self.api_token},
+                       "timeout": 30.0 if allow_empty else 10.0, "follow_redirects": False}
+            if body is not None:
+                response = httpx.post(url, json=body, **options)
+            elif params is not None:
+                response = httpx.get(url, params=params, **options)
+            else:
+                response = httpx.get(url, **options)
         except httpx.TimeoutException:
-            raise WildberriesApiError("Wildberries не ответил за 10 секунд. Повторите проверку.") from None
+            raise WildberriesApiError("Wildberries не ответил вовремя. Повторите запрос.") from None
         except httpx.RequestError:
             raise WildberriesApiError("Не удалось связаться с API Wildberries.") from None
 
+        if response.status_code == 204 and allow_empty:
+            return response_type()
         if response.status_code == 200:
             try:
                 payload = response.json()

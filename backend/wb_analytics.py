@@ -1,0 +1,219 @@
+"""Read-only WB API synchronization and analytics for seller accounts."""
+from collections import defaultdict
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from threading import Lock
+from time import monotonic, sleep
+
+from .legacy import MOSCOW_TZ
+from .wildberries import Wildberries, WildberriesApiError
+
+FINANCE = 'https://finance-api.wildberries.ru/api/finance/v1/sales-reports'
+ANALYTICS = 'https://seller-analytics-api.wildberries.ru/api/analytics/v1/stocks-report'
+STATISTICS = 'https://statistics-api.wildberries.ru/api/v1/supplier'
+PAGE_SIZE = 100000
+KINDS = ('finance', 'stocks', 'activity')
+
+
+class AnalyticsClient(Wildberries):
+    def __init__(self, token):
+        super().__init__(token)
+        self.last_request = {}
+
+    def fetch(self, url, category, response_type=list, *, body=None, params=None, interval=60):
+        elapsed = monotonic() - self.last_request.get(url, float('-inf'))
+        if elapsed < interval:
+            sleep(interval - elapsed)
+        self.last_request[url] = monotonic()
+        return self._request(url, f'Для этого запроса WB нужен доступ «{category}».',
+                             response_type, operation='загрузить аналитику', body=body,
+                             params=params, allow_empty=True)
+
+    def finance(self, start, end):
+        period = {'dateFrom': str(start), 'dateTo': str(end), 'period': 'weekly'}
+        reports = []
+        while True:
+            batch = self.fetch(f'{FINANCE}/list', 'Финансы',
+                               body={**period, 'limit': 1000, 'offset': len(reports)})
+            reports.extend(batch)
+            if len(batch) < 1000:
+                break
+        # The weekly API can return documents crossing the chosen boundary.
+        # Only complete reports can be reconciled against their payable totals.
+        reports = [r for r in reports if str(start) <= r['dateFrom'][:10]
+                   and r['dateTo'][:10] <= str(end)]
+        details = []
+        if reports:
+            cursor = 0
+            while True:
+                batch = self.fetch(f'{FINANCE}/detailed', 'Финансы',
+                                   body={**period, 'limit': PAGE_SIZE, 'rrdId': cursor})
+                if not batch:
+                    break
+                details.extend(batch)
+                next_cursor = int(batch[-1]['rrdId'])
+                if next_cursor <= cursor:
+                    raise WildberriesApiError('WB повторил страницу финансового отчёта.')
+                cursor = next_cursor
+        return summarize_finance(reports, details)
+
+    def stocks(self):
+        rows = []
+        for endpoint, model in (('wb-warehouses', 'FBW'), ('seller-warehouses', 'FBS')):
+            offset = 0
+            while True:
+                payload = self.fetch(f'{ANALYTICS}/{endpoint}', 'Аналитика', dict,
+                                     body={'nmIds': [], 'limit': PAGE_SIZE, 'offset': offset}, interval=20)
+                batch = payload['data']['items'] if payload else []
+                rows.extend({
+                    'nmId': str(r['nmId']), 'chrtId': str(r['chrtId']), 'model': model,
+                    'warehouse': r.get('warehouseName') or str(r.get('warehouseId') or '—'),
+                    'quantity': int(r['quantity']), 'to_client': int(r.get('inWayToClient') or 0),
+                    'from_client': int(r.get('inWayFromClient') or 0),
+                } for r in batch)
+                if len(batch) < PAGE_SIZE:
+                    break
+                offset += len(batch)
+        return {'rows': rows}
+
+    def activity(self, start, end):
+        daily = defaultdict(lambda: {'orders': 0, 'sales': 0, 'returns': 0})
+        demand = defaultdict(int)
+        for endpoint, identity in (('orders', 'srid'), ('sales', 'saleID')):
+            cursor = f'{start}T00:00:00'
+            unique = {}
+            while True:
+                batch = self.fetch(f'{STATISTICS}/{endpoint}', 'Статистика',
+                                   params={'dateFrom': cursor, 'flag': 0})
+                if not batch:
+                    break
+                for row in batch:
+                    unique[row[identity]] = row
+                next_cursor = batch[-1]['lastChangeDate']
+                if len(batch) < 80000:
+                    break
+                if next_cursor <= cursor:
+                    raise WildberriesApiError('WB повторил страницу оперативной статистики.')
+                cursor = next_cursor
+            for row in unique.values():
+                day = row['date'][:10]
+                if not str(start) <= day <= str(end):
+                    continue
+                if endpoint == 'orders':
+                    if row.get('isCancel'):
+                        continue
+                    daily[day]['orders'] += 1
+                    warehouse_type = row.get('warehouseType')
+                    model = {'Склад WB': 'FBW', 'Склад продавца': 'FBS'}.get(warehouse_type)
+                    if model:
+                        demand[(str(row['nmId']), model)] += 1
+                elif str(row['saleID']).startswith('R'):
+                    daily[day]['returns'] += 1
+                elif str(row['saleID']).startswith('S'):
+                    daily[day]['sales'] += 1
+        days = (str(start + timedelta(days=i)) for i in range((end - start).days + 1))
+        return {'days': [{'date': day, **daily[day]} for day in days],
+                'demand': [{'nmId': item, 'model': model, 'orders': count}
+                           for (item, model), count in demand.items()]}
+
+
+def decimal(value):
+    return Decimal(str(value or 0))
+
+
+def rubles(value):
+    return float(value.quantize(Decimal('0.01')))
+
+
+def summarize_finance(reports, details):
+    ids = {int(r['reportId']) for r in reports}
+    if any(r.get('currency') != 'RUB' for r in reports):
+        raise WildberriesApiError('В выбранном периоде есть отчёты в валюте, отличной от RUB.')
+    items = defaultdict(int)
+    loaded = set()
+    seen = set()
+    for row in details:
+        report_id = int(row['reportId'])
+        key = (report_id, int(row['rrdId']))
+        if report_id not in ids or key in seen:
+            continue
+        seen.add(key)
+        loaded.add(report_id)
+        document = str(row.get('docTypeName') or '').strip().casefold()
+        if document in {'продажа', 'возврат'}:
+            item = (str(row.get('nmId') or ''), str(row.get('vendorCode') or ''),
+                    str(row.get('techSize') or ''), str(row.get('sku') or ''))
+            items[item] += (-1 if document == 'возврат' else 1) * abs(int(row['quantity']))
+    fields = {'sales': 'retailAmountSum', 'for_pay': 'forPaySum', 'delivery': 'deliveryServiceSum',
+              'storage': 'paidStorageSum', 'processing': 'paidAcceptanceSum', 'payable': 'bankPaymentSum'}
+    return {
+        'reports': [{'id': str(r['reportId']), 'start': r['dateFrom'][:10], 'end': r['dateTo'][:10],
+                     'type': r.get('reportType'), 'detail': int(r['reportId']) in loaded,
+                     **{key: rubles(decimal(r[field])) for key, field in fields.items()}} for r in reports],
+        'totals': {key: rubles(sum((decimal(r[field]) for r in reports), Decimal(0)))
+                   for key, field in fields.items()},
+        'items': [{'nmId': k[0], 'article': k[1], 'size': k[2], 'barcode': k[3], 'quantity': qty}
+                  for k, qty in sorted(items.items()) if qty],
+    }
+
+
+class SyncJobs:
+    def __init__(self):
+        self.lock = Lock()
+        self.status = {}
+
+    def begin(self, account_id):
+        with self.lock:
+            if self.status.get(account_id, {}).get('running'):
+                return False
+            self.status[account_id] = {'running': True}
+            return True
+
+    def get(self, account_id):
+        with self.lock:
+            return self.status.get(account_id, {'running': False})
+
+    def run(self, store, account_id, token, kind, start, end):
+        error = None
+        try:
+            api = AnalyticsClient(token)
+            if kind == 'stocks':
+                payload = api.stocks()
+            else:
+                payload = getattr(api, kind)(start, end)
+                payload.update(start=str(start), end=str(end))
+            store.save(f'wb:{account_id}', f'wb_{kind}', payload)
+        except WildberriesApiError as exc:
+            error = str(exc)
+        except Exception:
+            error = 'Не удалось обработать ответ WB или сохранить данные.'
+        finally:
+            with self.lock:
+                self.status[account_id] = {'running': False, 'error': error}
+
+
+jobs = SyncJobs()
+
+
+def forecast(stocks, activity):
+    if not stocks or not activity:
+        return []
+    if stocks['at'][:10] < activity['end']:
+        return []
+    days = (date.fromisoformat(activity['end']) - date.fromisoformat(activity['start'])).days + 1
+    balance = defaultdict(int)
+    for row in stocks['rows']:
+        balance[(row['nmId'], row['model'])] += row['quantity']
+    orders = {(r['nmId'], r['model']): r['orders'] for r in activity['demand']}
+    result = []
+    for item in balance.keys() | orders.keys():
+        quantity = balance.get(item)
+        count = orders.get(item, 0)
+        result.append({'nmId': item[0], 'model': item[1], 'stock': quantity, 'orders': count,
+                       'days_left': round(quantity * days / count, 1)
+                       if count and quantity is not None else None})
+    return sorted(result, key=lambda row: (row['days_left'] is None, row['days_left'] or 0, row['nmId']))
+
+
+def today():
+    return datetime.now(MOSCOW_TZ).date()

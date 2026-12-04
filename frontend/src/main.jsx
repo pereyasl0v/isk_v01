@@ -11,6 +11,7 @@ import DigitizationCached from './DigitizationCached';
 import ProductDetails from './ProductDetails';
 import BarcodeGenerator from './BarcodeGenerator';
 import WbSlotAlerts from './WbSlotAlerts';
+import WbAnalytics from './WbAnalytics';
 import {statusLabel,roleLabel,groupStocks} from './presentation';
 import {salesChartWindow,salesRangeTotals,salesTickIndexes,salesSelectionWindow,postingsForSalesSelection} from './sales-chart-range.mjs';
 import {shipmentStatusSummary} from './shipment-status-summary.mjs';
@@ -714,7 +715,7 @@ function Connection(){
     <label className="field marketplace-wb-token">API-токен Wildberries
      <input autoComplete="new-password" type="password" required minLength={20} maxLength={4096} value={key} onChange={event=>setKey(event.target.value)} placeholder="Токен с правами «Поставки»"/>
     </label>
-    <div className="marketplace-wb-hint">Для подключения нужен токен WB с категорией «Поставки» (FBW). ИСК проверит доступ и сохранит токен в зашифрованном виде.</div>
+    <div className="marketplace-wb-hint">Для подключения нужен токен WB с категорией «Поставки» (FBW). Для отчётов добавьте категории «Финансы», «Статистика» и «Аналитика».</div>
     <div className="marketplace-form-actions">
      <button className="primary" type="submit" disabled={busy}>{busy?'Проверяем токен…':wbAccount?'Проверить и сохранить':'Проверить и подключить'}<ArrowRight size={16}/></button>
      <button type="button" onClick={closeAdd} disabled={busy}>Отмена</button>
@@ -912,7 +913,13 @@ function App(){
  const generalLinks=me.user.role==='admin'?[...sharedNav,adminNav]:sharedNav;
  const wbId=cabinet?.marketplace==='wb'?cabinet.id:null;
  const marketplaceNav=ozonId?[['Ozon',ozonNav]]:wbId?
-  [['Wildberries',[['/wb/slot-alerts','Уведомления о доступных слотах',Bell]]]]:[];
+  [['Wildberries',[
+    ['/wb/overview','Обзор',LayoutDashboard],
+    ['/wb/finance','Оцифровка',BarChart3],
+    ['/wb/stocks','Остатки',Warehouse],
+    ['/wb/forecast','Прогноз пополнения',Truck],
+    ['/wb/slot-alerts','Уведомления о доступных слотах',Bell],
+  ]]]:[];
  const navItems=[...marketplaceNav,['Общие разделы',generalLinks]];
  return <Context.Provider value={{me,state,setState,inv,hist,digi,sales,reload,act,setError}}>
   <div className="shell"><AppNavigation items={navItems} username={me.user.username} onLogout={logout}/>
@@ -946,6 +953,9 @@ function App(){
      )}{state?.job.error&&<Notice>{state.job.error}</Notice>}
     <Routes>
      <Route path="/connection" element={<Connection/>}/>
+     {['overview','finance','stocks','forecast'].map(section=><Route key={section} path={'/wb/'+section}
+      element={wbId?<WbAnalytics key={wbId+section} section={section} accountId={wbId} api={api} Table={Table} Card={Card}/>
+       :<Navigate to="/connection" replace/>}/>)}
      <Route path="/wb/slot-alerts" element={wbId?<WbSlotAlerts key={wbId} accountId={wbId} api={api}/>:<Navigate to="/connection" replace/>}/>
      <Route path="/admin/users" element={me.user.role==='admin'?<AdminUsers/>:<Navigate to="/" replace/>}/>
      <Route path="/" element={<RequireOzon><Overview key={me.active_account_id}/></RequireOzon>}/>

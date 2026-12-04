@@ -1,0 +1,40 @@
+from datetime import date
+import unittest
+from unittest.mock import patch
+
+from backend.wb_analytics import AnalyticsClient, forecast, summarize_finance
+
+
+def report(report_id, for_pay, delivery, storage, processing, payable):
+    return {'reportId': report_id, 'dateFrom': '2026-11-23', 'dateTo': '2026-11-29',
+            'currency': 'RUB', 'retailAmountSum': for_pay, 'forPaySum': for_pay,
+            'deliveryServiceSum': delivery, 'paidStorageSum': storage,
+            'paidAcceptanceSum': processing, 'bankPaymentSum': payable}
+
+
+class WbAnalyticsTests(unittest.TestCase):
+    def test_api_finance_uses_both_report_types_and_counts_only_sales_and_returns(self):
+        main = report(1, '2406.88', '369', '0.33', '130', '1907.55')
+        buyout = report(2, '117.26', '49.30', '0', '0', '67.96')
+        rows = [
+            {'reportId': 1, 'rrdId': 1, 'docTypeName': 'Продажа', 'quantity': 7, 'nmId': 10},
+            {'reportId': 1, 'rrdId': 2, 'docTypeName': 'Возврат', 'quantity': 1, 'nmId': 10},
+            {'reportId': 1, 'rrdId': 3, 'docTypeName': '', 'quantity': 15, 'nmId': 10},
+            {'reportId': 2, 'rrdId': 4, 'docTypeName': 'Продажа', 'quantity': 1, 'nmId': 20},
+        ]
+        client = AnalyticsClient('token')
+        with patch.object(client, 'fetch', side_effect=[[main, buyout], rows + rows[:1], []]) as fetch:
+            data = client.finance(date(2026, 11, 23), date(2026, 11, 29))
+        self.assertEqual(fetch.call_args.kwargs['body']['rrdId'], 1)
+        self.assertEqual(data['totals']['payable'], 1975.51)
+        self.assertEqual(sum(r['quantity'] for r in data['items']), 7)
+        self.assertTrue(all(r['detail'] for r in data['reports']))
+
+    def test_forecast_does_not_assign_seller_orders_to_wb_warehouses(self):
+        rows = [{'nmId': '10', 'model': 'FBW', 'quantity': 5},
+                {'nmId': '10', 'model': 'FBW', 'quantity': 9},
+                {'nmId': '10', 'model': 'FBS', 'quantity': 30}]
+        activity = {'start': '2026-11-23', 'end': '2026-11-29',
+                    'demand': [{'nmId': '10', 'model': 'FBW', 'orders': 7}]}
+        result = forecast({'at': '2026-11-30T00:00:00Z', 'rows': rows}, activity)
+        self.assertEqual([r['days_left'] for r in result], [14, None])

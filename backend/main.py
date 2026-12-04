@@ -11,18 +11,18 @@ from contextlib import nullcontext
 from contextlib import asynccontextmanager
 from datetime import date, datetime, time as dt_time, timedelta, timezone
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from fastapi import FastAPI, Request, Response, HTTPException, Depends, BackgroundTasks, Path as ApiPath
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field, FiniteFloat, SecretStr
-from .security import (SESSION_TTL_SECONDS, decrypt_secret, encrypt_secret, encrypt_wb_token,
+from .security import (SESSION_TTL_SECONDS, decrypt_secret, decrypt_wb_token, encrypt_secret, encrypt_wb_token,
                        hash_password, load_encryption_key, token_digest, valid_username, verify_password)
 from .ozon import Ozon, ApiError, MOSCOW_TZ
 from .wildberries import Wildberries, WildberriesApiError
-from . import wb_slots
+from . import wb_slots, wb_analytics
 from .storage import Store
 from .inventory import summarize, aggregate
 from .replenishment import calculate as replenishment_calculate, first_stock_days
@@ -616,6 +616,41 @@ def connected_wb_account(request:Request,account_id:str):
     if not ENCRYPTION_KEY:
         raise HTTPException(503,'На сервере не настроен ключ шифрования.')
     return account
+
+
+class WbAnalyticsSync(BaseModel):
+    section: Literal['finance', 'stocks', 'activity']
+    date_from: date | None = None
+    date_to: date | None = None
+
+
+@app.get('/api/wb/accounts/{account_id}/analytics')
+def read_wb_analytics(account_id: str, request: Request):
+    connected_wb_account(request,account_id)
+    data = {kind: store.latest(f'wb:{account_id}', f'wb_{kind}') for kind in wb_analytics.KINDS}
+    return {**data, 'forecast': wb_analytics.forecast(data['stocks'],data['activity']),
+            'job': wb_analytics.jobs.get(account_id)}
+
+
+@app.post('/api/wb/accounts/{account_id}/analytics/sync')
+def sync_wb_analytics(account_id: str, body: WbAnalyticsSync, request: Request,
+                      background: BackgroundTasks):
+    account = connected_wb_account(request,account_id)
+    first, last = body.date_from, body.date_to
+    today = wb_analytics.today()
+    if body.section != 'stocks':
+        if first is None or last is None or not first <= last <= today or (last-first).days >= 90:
+            raise HTTPException(422,'Выберите период до 90 дней с окончанием не позже сегодня.')
+        if body.section == 'activity' and (today-first).days >= 90:
+            raise HTTPException(422,'Оперативная статистика WB доступна за последние 90 дней.')
+    try:
+        token = decrypt_wb_token(account['api_token_ciphertext'],ENCRYPTION_KEY)
+    except (ValueError,TypeError):
+        raise HTTPException(409,'Обновите API-токен кабинета Wildberries.') from None
+    if not wb_analytics.jobs.begin(account_id):
+        raise HTTPException(409,'Обновление данных Wildberries уже выполняется.')
+    background.add_task(wb_analytics.jobs.run,store,account_id,token,body.section,first,last)
+    return {'started':True}
 
 
 @app.get('/api/wb/accounts/{account_id}/slot-options')
