@@ -1,12 +1,13 @@
+import {DigitizationLayout, DigitizationPage, DigitizationPeriodCard, DigitizationSection, Metric} from './DigitizationLayout';
 import {useEffect, useState} from 'react';
-import {Boxes, Package, RefreshCw, Truck, Warehouse} from 'lucide-react';
+import {Boxes, Calculator, CircleCheck, Package, ReceiptText, RefreshCw, Truck, Warehouse} from 'lucide-react';
 import {getDigitizationPeriod} from './digitization-period.mjs';
 import {salesSelectionWindow} from './sales-chart-range.mjs';
 
 const format = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 2});
 const number = value => value == null ? '—' : format.format(value);
 const money = value => value == null ? '—' : number(value) + ' ₽';
-const sections = {overview: 'Обзор', finance: 'Оцифровка', stocks: 'Остатки', forecast: 'Прогноз пополнения'};
+const sections = {overview: 'Обзор', stocks: 'Остатки', forecast: 'Прогноз пополнения'};
 const dateFormat = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Europe/Moscow'});
 
 function initialPeriod(section) {
@@ -24,7 +25,7 @@ function initialPeriod(section) {
 const productColumns = [['nmId', 'Артикул WB'], ['article', 'Артикул продавца'], ['size', 'Размер']];
 const costKey = row => [row.nmId, row.size, row.barcode].join('|');
 
-function Finance({data, accountId, Table, Card}) {
+function Finance({data, accountId, Table}) {
  const storageKey = 'isk:wb:costs:' + accountId;
  const [costs, setCosts] = useState(() => {
   try { return JSON.parse(localStorage.getItem(storageKey)) || {}; }
@@ -47,31 +48,29 @@ function Finance({data, accountId, Table, Card}) {
  const covered = complete && items.every(row => costs[costKey(row)] !== undefined && costs[costKey(row)] !== '');
  const cogs = covered ? items.reduce((sum, row) => sum + row.quantity * Number(costs[costKey(row)]), 0) : null;
  const profit = covered && periodComplete && tax !== '' && expenses !== '' ? totals.payable - cogs - Number(tax) - Number(expenses) : null;
- return <>
-  <div className="metrics">
-   <Card label="Продажи, ₽" value={totals.sales}/>
-   <Card label="К оплате по отчётам WB, ₽" value={totals.payable}/>
-   <Card label="Себестоимость, ₽" value={cogs}/>
-   <Card label="Прибыль после налога, ₽" value={profit}/>
-  </div>
-  {!periodComplete && <p className="notice" role="status">Отчёты WB покрывают {reportDays.size} дн. периода. Закрытая прибыль за весь период появится после загрузки остальных отчётов.</p>}
-  {!complete && <p className="notice" role="status">Для части отчётов WB не вернул строки детализации. Доступны итоговые суммы WB.</p>}
-  <section className="panel">
-   <h2>Еженедельные отчёты</h2>
-   <Table rows={reports} columns={[
-    ['id','Номер'],['start','Начало'],['end','Окончание'],
-    ['type','Тип',v=>({1:'Основной',2:'По выкупам'}[v] || String(v ?? '—'))],
-    ['for_pay','За товар',money],['delivery','Доставка',money],['storage','Хранение',money],
-    ['processing','Обработка',money],['payable','К оплате',money],
-   ]}/>
-  </section>
-  <section className="panel">
-   <h2>Себестоимость и расходы</h2>
-   <div className="flex flex-wrap gap-2">
-    <label className="field">Налог за период, ₽<input type="number" step="0.01" value={tax} onChange={e=>setTax(e.target.value)}/></label>
-    <label className="field">Расходы вне WB за период, ₽<input type="number" step="0.01" value={expenses} onChange={e=>setExpenses(e.target.value)}/></label>
-   </div>
-   <Table rows={items} columns={[
+ const realized = totals.sales;
+ const margin = profit != null && realized ? number(profit / realized * 100) + '%' : undefined;
+ const quantity = complete ? items.reduce((sum,row)=>sum+row.quantity,0) : null;
+ const metrics = [
+  {label:'Чистая прибыль/Марж-сть', value:profit, note:margin, icon:Boxes},
+  {label:'Реализация', value:realized, note:quantity == null ? undefined : number(quantity)+' шт.'},
+  {label:'К перечислению за товар', value:totals.for_pay},
+  {label:'К оплате по отчётам WB', value:totals.payable},
+  {label:'Логистика', value:totals.delivery, icon:Truck},
+  {label:'Хранение', value:totals.storage, icon:Boxes},
+  {label:'Обработка товара', value:totals.processing},
+  {label:'Себестоимость продаж', value:cogs, icon:Calculator},
+  {label:'Операционные расходы', value:expenses==='' ? null : Number(expenses)},
+  {label:'Налоги', value:tax==='' ? null : Number(tax), icon:ReceiptText},
+ ].filter(metric=>Number.isFinite(metric.value));
+ return <DigitizationLayout
+  header={<>
+   {!periodComplete && <p className="notice" role="status">Отчёты WB покрывают {reportDays.size} дн. периода.</p>}
+   {!complete && <p className="notice" role="status">По части отчётов доступны только итоговые суммы WB.</p>}
+  </>}
+  metrics={metrics.length>0&&metrics.map(metric=><Metric key={metric.label} {...metric}/>)}
+  products={items.length>0&&<DigitizationSection title="Продажи и себестоимость по артикулам">
+   <Table rows={items} label="Продажи и себестоимость по артикулам" columns={[
     ...productColumns,['barcode','Баркод'],['quantity','Продано за вычетом возвратов, шт',number],
     ['cost','Себестоимость единицы, ₽',(_, row)=><input type="number" min="0" step="0.01"
      aria-label={`Себестоимость ${row.article || row.nmId}, ${row.barcode || row.size}`}
@@ -81,10 +80,25 @@ function Finance({data, accountId, Table, Card}) {
       const next={...costs,[costKey(row)]:value};
       setCosts(next);
       try { localStorage.setItem(storageKey,JSON.stringify(next)); } catch {}
-     }}/ >],
+     }}/>],
    ]}/>
-  </section>
- </>;
+  </DigitizationSection>}
+  expenses={<DigitizationSection title="Налоги и операционные расходы">
+   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+    <label className="field">Налог за период, ₽<input type="number" step="0.01" value={tax} onChange={e=>setTax(e.target.value)}/></label>
+    <label className="field">Расходы вне WB за период, ₽<input type="number" step="0.01" value={expenses} onChange={e=>setExpenses(e.target.value)}/></label>
+   </div>
+  </DigitizationSection>}
+  operations={<DigitizationSection title="Еженедельные отчёты WB" last>
+   <Table rows={reports} label="Еженедельные отчёты WB" columns={[
+    ['id','Номер'],['start','Начало'],['end','Окончание'],
+    ['type','Тип',v=>({1:'Основной',2:'По выкупам'}[v] || (v ?? ''))],
+    ['for_pay','За товар',v=>v==null?'':money(v)],['delivery','Доставка',v=>v==null?'':money(v)],
+    ['storage','Хранение',v=>v==null?'':money(v)],['processing','Обработка',v=>v==null?'':money(v)],
+    ['payable','К оплате',v=>v==null?'':money(v)],
+   ].filter(([key])=>reports.some(report=>report[key]!=null))}/>
+  </DigitizationSection>}
+ />;
 }
 
 function WbOverview({activity, stocks, period, days, setDays, Table, Card, SalesChart}) {
@@ -174,10 +188,31 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
  }
  const buttons = {
   overview: [['activity','Обновить заказы и продажи'],['stocks','Обновить остатки']],
-  finance: [['finance','Загрузить отчёты WB']],
   stocks: [['stocks','Обновить остатки']],
   forecast: [['activity','Обновить заказы'],['stocks','Обновить остатки']],
  };
+ if(section==='finance'){
+  const finance=data?.finance;
+  return <DigitizationPage period={<DigitizationPeriodCard status={finance&&
+   <div className="digitization-cache-status hit"><CircleCheck size={15}/>
+    <span>Данные за {finance.start} — {finance.end}</span>
+    {finance.at&&<small>обновлено {new Date(finance.at).toLocaleString('ru-RU')}</small>}
+   </div>}>
+   <div className="flex flex-wrap gap-2 items-center">
+    <input type="date" aria-label="Начало периода" value={period.from} onChange={e=>setPeriod({...period,from:e.target.value})}/>
+    <span className="muted">—</span>
+    <input type="date" aria-label="Конец периода" value={period.to} onChange={e=>setPeriod({...period,to:e.target.value})}/>
+    <button className="primary digitization-refresh" type="button" disabled={lock||!validPeriod}
+     onClick={()=>sync('finance')}>Обновить период <RefreshCw size={16}/></button>
+   </div>
+  </DigitizationPeriodCard>}>
+   {(error || data?.job?.error) && <p className="notice" role="alert">{error || data.job.error}</p>}
+   {lock && <p className="notice" role="status">Загружаем отчёты WB за выбранный период.</p>}
+   <div className="digitization-content">
+    <Finance key={finance?.start + ':' + finance?.end} data={finance} accountId={accountId} Table={Table}/>
+   </div>
+  </DigitizationPage>;
+ }
  return <>
   <header className="overview-heading">
    <div><h1>{section==='overview'?'Обзор кабинета':sections[section]}</h1>
@@ -196,7 +231,6 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
   </header>
   {(error || data?.job?.error) && <p className="notice" role="alert">{error || data.job.error}</p>}
   {lock && <p className="notice" role="status">Загружаем данные WB. Финансовая выгрузка может занять несколько минут.</p>}
-  {section === 'finance' && <Finance key={data?.finance?.start + ':' + data?.finance?.end} data={data?.finance} accountId={accountId} Table={Table} Card={Card}/>}
   {section === 'overview' && <WbOverview key={accountId + (activity?.by_item?'items':'all')}
    activity={activity} stocks={data?.stocks} period={period} days={days}
    setDays={selectOverviewDays} Table={Table} Card={Card} SalesChart={SalesChart}/>}

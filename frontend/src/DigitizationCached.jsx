@@ -1,9 +1,9 @@
+import {DigitizationPage, DigitizationPeriodCard} from './DigitizationLayout';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Database, RefreshCw, AlertTriangle, CircleCheck, X, Clock3} from 'lucide-react';
 import Digitization from './Digitization';
 import OzonRetryStatus from './OzonRetryStatus';
 import {isOzonRetryWaiting} from './ozon-retry-status.mjs';
-import './digitizationCached.css';
 import {getDigitizationPeriod, shouldAutoLoadDigitization} from './digitization-period.mjs';
 
 const dateTime=v=>v?new Date(v).toLocaleString('ru-RU'):'—';
@@ -272,12 +272,13 @@ export default function DigitizationCached({state,digi,act}){
  else if(cacheState.daily)statusText='Локально: '+available+' из '+requested+' закрытых дней';
  else if(available>0)statusText='Локально: '+available+' из '+requested+' дней · не хватает '+missing.length;
 
- return <div className="digitization-cache-page">
-  <div className="digitization-cache-header">
-   <div className="digitization-cache-title"><h1>Оцифровка</h1></div>
-   <section className="digitization-period-card" aria-label="Период отчёта">
-    <div className="digitization-period-caption"><CalendarDays size={16}/><span>Период отчёта</span></div>
-    <div className="digitization-period-controls">
+ return <DigitizationPage period={<DigitizationPeriodCard status={
+    <div className={'digitization-cache-status '+(rateLimitWaiting?'ozon-retry-wait':cacheState.loading||automaticBusy?'loading':cacheState.daily?'hit':legacy?'legacy':'miss')}>
+     {rateLimitWaiting?<Clock3 size={16}/>:cacheState.loading||automaticBusy?<span className="modern-loader-ring" aria-hidden="true"/>:cacheState.daily?<CircleCheck size={15}/>:<Database size={15}/>}
+     {rateLimitWaiting?<OzonRetryStatus retryAt={state.job.retry_at}/>:<span>{statusText}</span>}
+     {!rateLimitWaiting&&cacheState.updatedAt&&<small>обновлено {dateTime(cacheState.updatedAt)}</small>}
+    </div>
+   }>
      <div className="digitization-range-control">
       <button
        type="button"
@@ -334,14 +335,7 @@ export default function DigitizationCached({state,digi,act}){
       disabled={!state||state.job?.running||invalid||!dateFrom||!dateTo||dateFrom>maxClosedDay}
       onClick={()=>act('/digitization/sync',{date_from:dateFrom,date_to:dateTo,reconcile:true})}
      >Пересверить период</button>
-    </div>
-    <div className={'digitization-cache-status '+(rateLimitWaiting?'ozon-retry-wait':cacheState.loading||automaticBusy?'loading':cacheState.daily?'hit':legacy?'legacy':'miss')}>
-     {rateLimitWaiting?<Clock3 size={16}/>:cacheState.loading||automaticBusy?<span className="modern-loader-ring" aria-hidden="true"/>:cacheState.daily?<CircleCheck size={15}/>:<Database size={15}/>}
-     {rateLimitWaiting?<OzonRetryStatus retryAt={state.job.retry_at}/>:<span>{statusText}</span>}
-     {!rateLimitWaiting&&cacheState.updatedAt&&<small>обновлено {dateTime(cacheState.updatedAt)}</small>}
-    </div>
-   </section>
-  </div>
+   </DigitizationPeriodCard>}>
 
   {invalid&&<div className="notice warning digitization-cache-notice"><AlertTriangle size={18}/>Дата окончания не может быть раньше даты начала.</div>}
   {cacheState.error&&<div className="notice warning digitization-cache-notice"><AlertTriangle size={18}/>{cacheState.error}</div>}
@@ -355,5 +349,5 @@ export default function DigitizationCached({state,digi,act}){
   </section>}
 
   {!invalid&&cacheState.hit&&<div className="digitization-content"><Digitization state={state} digi={active} act={act} autoLoadComparisons={cacheState.daily}/></div>}
- </div>;
+ </DigitizationPage>;
 }

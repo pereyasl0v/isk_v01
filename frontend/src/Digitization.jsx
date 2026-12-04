@@ -1,9 +1,10 @@
+import {ComparisonVisibilityContext, DigitizationLayout, DigitizationSection, Metric} from './DigitizationLayout';
 import ScrollTable from "./ScrollTable";
-import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {BarChart3, RefreshCw, WalletCards, ReceiptText, Truck, Boxes, AlertTriangle, Calculator, ArrowUpRight, ArrowDownRight, Minus} from 'lucide-react';
+import {useEffect, useMemo, useRef, useState} from 'react';
+import {BarChart3, RefreshCw, ReceiptText, Truck, Boxes, AlertTriangle, Calculator} from 'lucide-react';
 import {useProductCosts} from './digitization-product-costs';
 import {currentInventoryMetrics} from './inventory-capitalization.mjs';
-import {previousPeriodRange, compareMetric, comparisonTone, calculateDigitizationPeriodMetrics} from './digitization-comparison.mjs';
+import {previousPeriodRange, compareMetric, calculateDigitizationPeriodMetrics} from './digitization-comparison.mjs';
 import {shouldAutoLoadDigitization} from './digitization-period.mjs';
 
 const nf=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
@@ -18,26 +19,6 @@ const n=v=>{const x=Number(v);return Number.isFinite(x)?x:0};
 const divide=(a,b)=>n(b)?n(a)/n(b):null;
 const percent=(a,b)=>n(b)?n(a)/n(b)*100:null;
 const round=(v,d=2)=>v===null||v===undefined?null:Number(n(v).toFixed(d));
-
-const ComparisonVisibilityContext=React.createContext(true);
-
-function Metric({label,value,note,icon:Icon=WalletCards,format=money,comparison,direction='higher'}){
- const showComparison=React.useContext(ComparisonVisibilityContext);
- const tone=comparisonTone(comparison,direction);
- return <div className="metric"><div className="metric-top"><span>{label}</span><Icon size={19}/></div><strong>{format(value)}</strong>{note!==undefined&&note!==null&&note!==''&&<small>{note}</small>}
-  {showComparison&&comparison&&<div className={'metric-comparison '+tone}>
-   <div className="metric-comparison-top">
-    <span className="metric-comparison-previous">ПРЕДЫДУЩИЙ ПЕРИОД</span>
-    <strong>{format(comparison.previous)}</strong>
-   </div>
-   <div className="metric-comparison-change">
-    <strong className="metric-comparison-delta">{comparison.delta>0?'+':''}{format(comparison.delta)}</strong>
-    <span className="metric-comparison-percent">{comparison.changePercent===null?(comparison.fromZero?'с нуля':'без базы'):`${comparison.changePercent>0?'+':''}${nf.format(comparison.changePercent)}%`}</span>
-    <span className="metric-comparison-arrow">{comparison.trend==='up'?<ArrowUpRight size={19}/>:comparison.trend==='down'?<ArrowDownRight size={19}/>:<Minus size={18}/>}</span>
-   </div>
-  </div>}
- </div>
-}
 
 function SimpleTable({rows,columns,empty}){
  if(!rows.length)return <div className="empty"><BarChart3 size={34}/><h3>{empty}</h3><p>Загрузите данные за выбранный период.</p></div>;
@@ -294,6 +275,7 @@ export default function Digitization({state,digi,act,autoLoadComparisons=false})
  const operations=digi?.operation_types||[];
 
  return <ComparisonVisibilityContext.Provider value={showComparisons}>
+  <DigitizationLayout header={<>
   <div className="overview-heading"><div><h1>Оцифровка</h1><p className="muted mt-2">Метрики и формулы TrueStats · данные периода: {dateTime(digi?.at)} · остатки Ozon: {dateTime(currentStock.sourceAt)}</p></div><div className="flex gap-2 flex-wrap items-center"><button className="primary" disabled={!state||state.job.running} onClick={()=>act('/sync',{})}>Обновить актуальные остатки <RefreshCw size={16}/></button><input aria-label="Дата начала" type="date" value={dateFrom} onChange={e=>setDateFrom(e.target.value)}/><span className="muted">—</span><input aria-label="Дата окончания" type="date" value={dateTo} onChange={e=>setDateTo(e.target.value)}/><button className="primary" disabled={!state||state.job.running||invalid||!dateFrom||!dateTo} onClick={()=>act('/digitization/sync',{date_from:dateFrom,date_to:dateTo})}>Обновить период <RefreshCw size={16}/></button></div></div>
   {invalid&&<div className="notice warning mt-4"><AlertTriangle size={18}/>Дата окончания не может быть раньше даты начала.</div>}
   {digi?.since&&<p className="muted mt-4">Выбранный период: {digi.since} — {digi.to}{digi?.effective_to?` · в расчёт включены данные Ozon по ${digi.effective_to} включительно`:''}</p>}
@@ -311,7 +293,7 @@ export default function Digitization({state,digi,act,autoLoadComparisons=false})
   </div>}
   {showComparisons&&!comparisonRange&&selectedPeriodDays>31&&<div className="digitization-comparison-status limited"><span>Сравнение доступно для периодов до одного месяца (31 дня). Выбрано: {selectedPeriodDays} дн.</span></div>}
 
-  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 my-6">
+  </>} metrics={<>
    <Metric label="Чистая прибыль/Марж-сть" value={cleanProfit} note={pct(margin)} icon={Boxes} comparison={compareMetric(cleanProfit,previousMetrics?.cleanProfit)} direction="higher"/>
    <Metric label="Прибыль без опер. расх./Марж. без опер." value={cleanWithoutOps} note={pct(marginWithoutOps)} icon={Boxes} comparison={compareMetric(cleanWithoutOps,previousMetrics?.cleanWithoutOps)} direction="higher"/>
    <Metric label="Продажи" value={sales} note={count(salesQty)} comparison={compareMetric(sales,previousMetrics?.sales)} direction="higher"/>
@@ -354,15 +336,10 @@ export default function Digitization({state,digi,act,autoLoadComparisons=false})
    <Metric label="Самовыкупы, шт." value={0} format={count}/>
    <Metric label="Самовыкупы, ₽" value={0}/>
    <Metric label="Затраты на самовыкупы (кешбэк)" value={0}/>
-  </div>
-
-  <section className="panel mb-5">
-   <div className="panel-title">
-    <h3>Продажи и себестоимость по артикулам</h3>
-    {productCosts.legacy&&productCosts.loaded&&<button type="button" disabled={productCosts.importing||productCosts.saving||Object.keys(productCosts.drafts).length>0} onClick={productCosts.importLegacy}>
+  </>} products={<DigitizationSection title="Продажи и себестоимость по артикулам"
+   actions={productCosts.legacy&&productCosts.loaded&&<button type="button" disabled={productCosts.importing||productCosts.saving||Object.keys(productCosts.drafts).length>0} onClick={productCosts.importLegacy}>
      {productCosts.importing?'Переносим…':'Перенести себестоимость из браузера'}
-    </button>}
-   </div>
+    </button>}>
    {(productCosts.loading||productCosts.saving)&&<p className="muted mb-3" role="status">{productCosts.loading?'Загружаем себестоимость…':'Сохраняем себестоимость…'}</p>}
    {productCosts.error&&<div className="notice" role="alert"><span>{productCosts.error}</span>
     {!productCosts.loaded&&!productCosts.loading&&<button type="button" onClick={productCosts.retryLoad}>Повторить загрузку</button>}
@@ -388,18 +365,13 @@ export default function Digitization({state,digi,act,autoLoadComparisons=false})
      </tr>;
     })}
    </tbody></table></ScrollTable>:<div className="empty"><Calculator size={34}/><h3>Нет товаров</h3><p>Сначала обновите товары и оцифровку.</p></div>}
-  </section>
-
-  <section className="panel mb-5">
-   <div className="panel-title"><h3>Налоги и операционные расходы</h3></div>
+  </DigitizationSection>} expenses={<DigitizationSection title="Налоги и операционные расходы">
    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
     <label className="field">УСН, %<input type="number" min="0" step="0.01" value={settings.taxRate} onChange={e=>saveSetting('taxRate',e.target.value)}/></label>
     <label className="field">НДС, %<input type="number" min="0" step="0.01" value={settings.vatRate} onChange={e=>saveSetting('vatRate',e.target.value)}/></label>
     <label className="field">Операционные расходы, ₽<input type="number" min="0" step="0.01" value={settings.operationalExpenses} onChange={e=>saveSetting('operationalExpenses',e.target.value)}/></label>
     <label className="field">Официальные опер. доходы, ₽<input type="number" min="0" step="0.01" value={settings.operationalIncome} onChange={e=>saveSetting('operationalIncome',e.target.value)}/></label>
    </div>
-  </section>
-
-  <section className="panel"><div className="panel-title"><h3>Начисления Ozon по типам операций</h3></div><SimpleTable rows={operations} empty="Нет начислений" columns={[["name","Официальное название операции"],["count","Строк"],["amount","Сумма итого",money]]}/></section>
+  </DigitizationSection>} operations={<DigitizationSection title="Начисления Ozon по типам операций" last><SimpleTable rows={operations} empty="Нет начислений" columns={[["name","Официальное название операции"],["count","Строк"],["amount","Сумма итого",money]]}/></DigitizationSection>}/>
  </ComparisonVisibilityContext.Provider>
 }
