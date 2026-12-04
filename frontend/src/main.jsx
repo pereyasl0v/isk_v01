@@ -1,3 +1,4 @@
+import StockInventoryLayout from './StockInventoryLayout';
 import ScrollTable from "./ScrollTable";
 import React, {useEffect, useState, createContext, useContext, useRef} from 'react';
 import {createRoot} from 'react-dom/client';
@@ -332,30 +333,6 @@ function TransitStocks(){
 const stockAvailableColumns=[["available_stock_count","Доступно, ед."]];
 const stockRawColumns=[["present","На складе, ед."],["reserved","В резерве, ед."]];
 
-function StockWarehouseList({rows,raw}){
- const [showAll,setShowAll]=useState(false);
- const columns=raw?stockRawColumns:stockAvailableColumns;
- const ordered=[...rows].sort((a,b)=>
-  (Number(b[columns[0][0]])||0)-(Number(a[columns[0][0]])||0)||
-  (a.warehouse_name||'').localeCompare(b.warehouse_name||'','ru'));
- const visible=showAll?ordered:ordered.slice(0,6);
- return <div className="stock-warehouse-list">
-  <div className="stock-warehouse-heading">
-   <strong>Остатки по складам</strong>
-  </div>
-  {raw&&<p className="stock-raw-note">Учётное количество и резерв показаны отдельно от доступного к продаже остатка.</p>}
-  <ScrollTable label="Остатки по складам" stickyColumn={columns.length>3}>
-   <table className={'stock-warehouse-table'+(columns.length>3?' stock-warehouse-wide':'')}>
-    <thead><tr><th scope="col">Склад</th>{columns.map(([key,label])=><th scope="col" key={key}>{label}</th>)}</tr></thead>
-    <tbody>{visible.map((r,i)=><tr key={String(r.warehouse_id)+':'+String(r.sku)+':'+i}>
-     <td title={'ID '+r.warehouse_id}>{r.warehouse_name||('Склад Ozon · '+r.warehouse_id)}</td>
-     {columns.map(([key])=><td key={key}>{num(r[key])}</td>)}
-    </tr>)}</tbody>
-   </table>
-  </ScrollTable>
-  {ordered.length>6&&<button type="button" className="stock-quiet-button stock-show-all" aria-expanded={showAll} onClick={()=>setShowAll(v=>!v)}>{showAll?'Свернуть список':'Показать все ('+num(ordered.length)+')'} <ChevronDown size={14} aria-hidden="true"/></button>}
- </div>;
-}
 function Stocks(){
  const {inv}=useApp();const [q,setQ]=useState('');const [raw,setRaw]=useState(false);const [only,setOnly]=useState(true);
  const products=inv?.products||[];
@@ -370,30 +347,25 @@ function Stocks(){
   const article=product?.id??product?.product_id??(rowIds.length===1?rowIds[0]:null);
   return {...g,article,visible:g.rows.filter(r=>!only||(raw?r.present>0||r.reserved>0:r.available_stock_count>0))};
  }).filter(g=>g.visible.length&&[g.name,g.offer,g.article,...g.skus,...g.visible.map(r=>(r.warehouse_name||'')+' '+r.warehouse_id)].join(' ').toLowerCase().includes(query));
- return <section className="panel stock-panel">
-  <div className="stock-page-heading">
-   <div><h3>Остатки FBO</h3></div>
-   <div className="stock-mode" role="group" aria-label="Вид остатков">
-    <button type="button" aria-pressed={!raw} className={!raw?'selected':''} onClick={()=>setRaw(false)}>Доступные остатки</button>
-    <button type="button" aria-pressed={raw} className={raw?'selected':''} onClick={()=>setRaw(true)}>Учёт и резервы</button>
-   </div>
-  </div>
-  <div className="stock-page-controls">
-   <Filter value={q} set={setQ} placeholder="Название, артикул или склад"/>
-   <label className="check"><input type="checkbox" checked={only} onChange={e=>setOnly(e.target.checked)}/> {raw?'Только склады с остатком или резервом':'Только склады с доступным остатком'}</label>
-  </div>
-  {!raw&&inv?.analytics===null?<Empty text="Остатки пока недоступны" help="Обновите данные. Если загрузка не удаётся, проверьте разрешение на чтение аналитики у ключа Ozon."/>:!shown.length?<Empty text="Карточки не найдены" help="Проверьте загрузку, поиск и фильтр остатков."/>:
-   <div className="fbo-stock-list">{shown.map(g=><details className="stock-product-card" key={g.key}>
-    <summary className="stock-product-summary">
-     <div className="stock-product-name"><strong>{g.name}</strong><span>Артикул: {g.article??'—'}</span></div>
-     <div className="stock-product-total"><strong>{num(g.total)} <small>ед.</small></strong><span>{raw?'На складах':'Доступно к продаже'}</span></div>
-     <div className="stock-product-warehouses"><strong>{num(new Set(g.visible.map(r=>String(r.warehouse_id))).size)}</strong><span>складов в списке</span></div>
-     <ChevronDown className="stock-product-chevron" size={17} aria-hidden="true"/>
-    </summary>
-    <div className="stock-product-details"><StockWarehouseList key={String(raw)} rows={g.visible} raw={raw}/></div>
-   </details>)}</div>}
- </section>
+ const unavailable=!raw&&inv?.analytics===null;
+ const cards=shown.map(group=>({...group,
+  warehouseCount:new Set(group.visible.map(row=>String(row.warehouse_id))).size,
+  visible:group.visible.map((row,index)=>({...row,
+   rowKey:`${row.warehouse_id}:${row.sku}:${index}`,
+   warehouse_name:row.warehouse_name||('Склад Ozon · '+row.warehouse_id),
+  })),
+ }));
+ return <StockInventoryLayout title="Остатки FBO" mode={raw} setMode={setRaw}
+  modes={[[false,'Доступные остатки'],[true,'Учёт и резервы']]} modeLabel="Вид остатков"
+  query={q} setQuery={setQ} only={only} setOnly={setOnly}
+  onlyLabel={raw?'Только склады с остатком или резервом':'Только склады с доступным остатком'}
+  groups={cards} columns={raw?stockRawColumns:stockAvailableColumns}
+  totalLabel={raw?'На складах':'Доступно к продаже'}
+  note={raw?'Учётное количество и резерв показаны отдельно от доступного к продаже остатка.':undefined}
+  emptyTitle={unavailable?'Остатки пока недоступны':'Карточки не найдены'}
+  emptyHelp={unavailable?'Обновите данные. Если загрузка не удаётся, проверьте разрешение на чтение аналитики у ключа Ozon.':'Проверьте загрузку, поиск и фильтр остатков.'}/>;
 }
+
 function History({chartWindow,sku,inv}){
  const {hist}=useApp();
  const [q,setQ]=useState('');const [status,setStatus]=useState('');const [scheme,setScheme]=useState('all');

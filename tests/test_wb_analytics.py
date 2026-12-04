@@ -47,6 +47,17 @@ class WbAnalyticsTests(unittest.TestCase):
         self.assertEqual(result['days'][1]['orders'], 0)
         self.assertEqual(result['articles'], {'10': 'Шпилькосъёмник'})
 
+    def test_stock_snapshot_preserves_reported_zero_and_missing_transit(self):
+        client = AnalyticsClient('token')
+        row = {'nmId': 10, 'chrtId': 12, 'warehouseId': 5, 'warehouseName': 'Склад WB РФ',
+               'quantity': 0, 'inWayToClient': 0}
+        with patch.object(client, 'fetch', side_effect=[{'data': {'items': [row]}}, {}]):
+            result = client.stocks()['rows'][0]
+        self.assertEqual(result['warehouse_id'], '5')
+        self.assertEqual(result['quantity'], 0)
+        self.assertEqual(result['to_client'], 0)
+        self.assertIsNone(result['from_client'])
+
     def test_forecast_does_not_assign_seller_orders_to_wb_warehouses(self):
         rows = [{'nmId': '10', 'model': 'FBW', 'quantity': 5},
                 {'nmId': '10', 'model': 'FBW', 'quantity': 9},

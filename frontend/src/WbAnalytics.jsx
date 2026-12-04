@@ -1,3 +1,4 @@
+import StockInventoryLayout from './StockInventoryLayout';
 import {DigitizationLayout, DigitizationPage, DigitizationPeriodCard, DigitizationSection, Metric} from './DigitizationLayout';
 import {useEffect, useState} from 'react';
 import {Boxes, Calculator, CircleCheck, Package, ReceiptText, RefreshCw, Truck, Warehouse} from 'lucide-react';
@@ -7,7 +8,7 @@ import {salesSelectionWindow} from './sales-chart-range.mjs';
 const format = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 2});
 const number = value => value == null ? '—' : format.format(value);
 const money = value => value == null ? '—' : number(value) + ' ₽';
-const sections = {overview: 'Обзор', stocks: 'Остатки', forecast: 'Прогноз пополнения'};
+const sections = {overview: 'Обзор', forecast: 'Прогноз пополнения'};
 const dateFormat = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Europe/Moscow'});
 
 function initialPeriod(section) {
@@ -136,6 +137,50 @@ function WbOverview({activity, stocks, period, days, setDays, Table, Card, Sales
  </>;
 }
 
+const wbStockModes=[['all','Все склады'],['FBW','Склады WB'],['FBS','Склады продавца']];
+const wbStockColumns=[
+ ['quantity','Доступно, ед.'],['model','Модель',String],['chrtId','ID размера',String],
+ ['to_client','К покупателю, ед.'],['from_client','От покупателя, ед.'],
+];
+
+function WbStocks({stocks, articles, refresh, busy}) {
+ const [mode,setMode]=useState('all');
+ const [query,setQuery]=useState('');
+ const [only,setOnly]=useState(true);
+ const groups=new Map();
+ for(const row of stocks?.rows||[]){
+  if(mode!=='all'&&mode!==row.model)continue;
+  const group=groups.get(row.nmId)||{
+   key:row.nmId,name:articles[row.nmId]||`Артикул WB ${row.nmId}`,
+   article:articles[row.nmId]?row.nmId:null,total:0,visible:[],
+  };
+  group.total+=row.quantity;
+  if(!only||row.quantity>0){
+   const warehouse=row.warehouse==='—'?null:row.warehouse;
+   group.visible.push({...row,warehouse_name:warehouse||row.warehouse_id,
+    rowKey:[row.model,row.warehouse_id||warehouse,row.chrtId].join(':')});
+  }
+  groups.set(row.nmId,group);
+ }
+ const search=query.trim().toLocaleLowerCase('ru-RU');
+ const cards=[...groups.values()].filter(group=>group.visible.length>0&&
+  [group.name,group.key,...group.visible.flatMap(row=>[row.warehouse_name,row.warehouse_id,row.chrtId])]
+   .join(' ').toLocaleLowerCase('ru-RU').includes(search))
+  .map(group=>{
+   const known=group.visible.filter(row=>row.warehouse_name);
+   return {...group,warehouseCount:known.length?
+    new Set(known.map(row=>row.model+':'+(row.warehouse_id||row.warehouse_name))).size:null};
+  });
+ return <StockInventoryLayout title="Остатки Wildberries" mode={mode} modes={stocks?wbStockModes:[]}
+  setMode={setMode} modeLabel="Склады Wildberries" query={query} setQuery={setQuery}
+  only={only} setOnly={setOnly} onlyLabel="Только склады с доступным остатком"
+  groups={cards} columns={wbStockColumns} updatedAt={stocks?.at} totalLabel="Доступно к продаже"
+  emptyTitle={stocks?'Карточки не найдены':'Остатки пока не загружены'}
+  emptyHelp={stocks?'Проверьте поиск и фильтры.':'Нажмите «Обновить остатки», чтобы загрузить данные WB.'}
+  actions={<button type="button" className="primary" disabled={busy}
+   onClick={refresh}>Обновить остатки <RefreshCw size={16}/></button>}/>;
+}
+
 export default function WbAnalytics({section, accountId, api, Table, Card, SalesChart}) {
  const url = '/wb/accounts/' + accountId + '/analytics';
  const [period, setPeriod] = useState(() => section === 'overview' ? getDigitizationPeriod(14) : initialPeriod(section));
@@ -188,7 +233,6 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
  }
  const buttons = {
   overview: [['activity','Обновить заказы и продажи'],['stocks','Обновить остатки']],
-  stocks: [['stocks','Обновить остатки']],
   forecast: [['activity','Обновить заказы'],['stocks','Обновить остатки']],
  };
  if(section==='finance'){
@@ -213,6 +257,12 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
    </div>
   </DigitizationPage>;
  }
+ if(section==='stocks')return <>
+  {(error||data?.job?.error)&&<p className="notice" role="alert">{error||data.job.error}</p>}
+  {lock&&<p className="notice" role="status">Загружаем остатки WB.</p>}
+  <WbStocks stocks={data?.stocks} articles={data?.activity?.articles||{}}
+   refresh={()=>sync('stocks')} busy={lock}/>
+ </>;
  return <>
   <header className="overview-heading">
    <div><h1>{section==='overview'?'Обзор кабинета':sections[section]}</h1>
@@ -234,13 +284,6 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
   {section === 'overview' && <WbOverview key={accountId + (activity?.by_item?'items':'all')}
    activity={activity} stocks={data?.stocks} period={period} days={days}
    setDays={selectOverviewDays} Table={Table} Card={Card} SalesChart={SalesChart}/>}
-  {section === 'stocks' && <section className="panel">
-   <h2>Остатки по складам</h2>
-   <Table rows={data?.stocks?.rows || []} columns={[
-    ['nmId','Артикул WB'],['chrtId','ID размера'],['model','Модель'],['warehouse','Склад'],
-    ['quantity','Доступно',number],['to_client','К покупателю',number],['from_client','От покупателя',number],
-   ]}/>
-  </section>}
   {section === 'forecast' && <section className="panel">
    <h2>Запас по артикулам и модели продаж</h2>
    <p className="muted">{activity

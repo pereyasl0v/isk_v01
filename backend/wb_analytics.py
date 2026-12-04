@@ -67,9 +67,11 @@ class AnalyticsClient(Wildberries):
                 batch = payload['data']['items'] if payload else []
                 rows.extend({
                     'nmId': str(r['nmId']), 'chrtId': str(r['chrtId']), 'model': model,
-                    'warehouse': r.get('warehouseName') or str(r.get('warehouseId') or '—'),
-                    'quantity': int(r['quantity']), 'to_client': int(r.get('inWayToClient') or 0),
-                    'from_client': int(r.get('inWayFromClient') or 0),
+                    'warehouse_id': str(r['warehouseId']) if r.get('warehouseId') is not None else None,
+                    'warehouse': r.get('warehouseName'),
+                    'quantity': int(r['quantity']),
+                    'to_client': int(r['inWayToClient']) if r.get('inWayToClient') is not None else None,
+                    'from_client': int(r['inWayFromClient']) if r.get('inWayFromClient') is not None else None,
                 } for r in batch)
                 if len(batch) < PAGE_SIZE:
                     break
