@@ -79,6 +79,8 @@ class AnalyticsClient(Wildberries):
     def activity(self, start, end):
         daily = defaultdict(lambda: {'orders': 0, 'sales': 0, 'returns': 0})
         demand = defaultdict(int)
+        by_item = defaultdict(lambda: {'orders': 0, 'sales': 0, 'returns': 0})
+        articles = {}
         for endpoint, identity in (('orders', 'srid'), ('sales', 'saleID')):
             cursor = f'{start}T00:00:00'
             unique = {}
@@ -99,20 +101,29 @@ class AnalyticsClient(Wildberries):
                 day = row['date'][:10]
                 if not str(start) <= day <= str(end):
                     continue
+                item = str(row['nmId'])
+                if row.get('supplierArticle'):
+                    articles[item] = str(row['supplierArticle'])
                 if endpoint == 'orders':
                     if row.get('isCancel'):
                         continue
                     daily[day]['orders'] += 1
+                    by_item[(item, day)]['orders'] += 1
                     warehouse_type = row.get('warehouseType')
                     model = {'Склад WB': 'FBW', 'Склад продавца': 'FBS'}.get(warehouse_type)
                     if model:
                         demand[(str(row['nmId']), model)] += 1
                 elif str(row['saleID']).startswith('R'):
                     daily[day]['returns'] += 1
+                    by_item[(item, day)]['returns'] += 1
                 elif str(row['saleID']).startswith('S'):
                     daily[day]['sales'] += 1
+                    by_item[(item, day)]['sales'] += 1
         days = (str(start + timedelta(days=i)) for i in range((end - start).days + 1))
         return {'days': [{'date': day, **daily[day]} for day in days],
+                'by_item': [{'nmId': item, 'date': day, **counts}
+                            for (item, day), counts in sorted(by_item.items())],
+                'articles': articles,
                 'demand': [{'nmId': item, 'model': model, 'orders': count}
                            for (item, model), count in demand.items()]}
 

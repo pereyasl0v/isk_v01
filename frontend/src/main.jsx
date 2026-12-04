@@ -65,7 +65,7 @@ function Overview(){
  {inv?.warning&&<Notice>{inv.warning}</Notice>}
  <div className="mt-5"><History chartWindow={historyWindow} sku={sku} inv={inv}/></div></>
 }
-function SalesHistoryChart({data,state,act,inv,period,setPeriod,chartWindow,sku,setSku,selectedRange,setSelectedRange}){
+function SalesHistoryChart({data,state,act,inv,period,setPeriod,chartWindow,sku,setSku,selectedRange,setSelectedRange,externalRefresh=false,showOrderRevenue=true}){
  const [hovered,setHovered]=useState(null);
  const selectionStart=useRef(null);
  const [chartWidth,setChartWidth]=useState(960);
@@ -73,8 +73,9 @@ function SalesHistoryChart({data,state,act,inv,period,setPeriod,chartWindow,sku,
  const pendingPeriodSync=useRef(null);
  const refreshSales=useRef(null);
  const allPoints=chartWindow.points;
+ const secondLabel=data?.delivery_label||'Доставлено';
  refreshSales.current=backfill=>{
-  if(document.hidden)return;
+  if(externalRefresh||document.hidden)return;
   backfill=backfill&&!chartWindow.complete;
   if(state?.job?.running){
    pendingPeriodSync.current=backfill||Boolean(pendingPeriodSync.current);
@@ -207,13 +208,13 @@ function SalesHistoryChart({data,state,act,inv,period,setPeriod,chartWindow,sku,
   </div>
   {state?.job.running&&state.job.kind==='sales'&&<p role="status" className="muted">{state.job.message}</p>}
   {data?.error&&<Notice>{data.error}</Notice>}
-  {!points.length?<Empty text="Дневная статистика пока не загружена" help="ИСК получает заказы и историю доставок из Ozon Seller API и Ozon Push."/>:<>
-    <div className="sales-chart-legend"><span><i className="ordered"/>Заказано</span>{data?.delivered_available&&<span><i className="delivered"/>{data.delivery_label||'Доставлено'}</span>}<span className="sales-range-hint">Выделите период на графике для подсчёта итогов</span></div>
+  {!points.length?<Empty text="Дневная статистика пока не загружена" help={externalRefresh?"Загрузите заказы и продажи WB за выбранный период.":"ИСК получает заказы и историю доставок из Ozon Seller API и Ozon Push."}/>:<>
+    <div className="sales-chart-legend"><span><i className="ordered"/>Заказано</span>{data?.delivered_available&&<span><i className="delivered"/>{secondLabel}</span>}<span className="sales-range-hint">Выделите период на графике для подсчёта итогов</span></div>
    <div className="sales-chart-wrap" ref={chartRef}>
     {hoveredPoint&&<div className="sales-chart-tooltip" style={{left:compactChart?"50%":`${Math.max(16,Math.min(84,x(hovered)/width*100))}%`}}>
      <strong>{fmtDay(hoveredPoint.date)}</strong>
-     <div><span><i className="ordered"/>Заказано</span><b>{num(hoveredPoint.ordered_units)} шт. · {num(hoveredPoint.ordered_revenue)} ₽</b></div>
-     {data?.delivered_available&&<div><span><i className="delivered"/>{data.delivery_label||'Доставлено'}</span><b>{hoveredPoint.delivered_units===null?'Нет данных':num(hoveredPoint.delivered_units)+' шт.'}{hoveredPoint.delivery_partial?' · неполные данные':''}</b></div>}
+     <div><span><i className="ordered"/>Заказано</span><b>{num(hoveredPoint.ordered_units)} шт.{showOrderRevenue&&` · ${num(hoveredPoint.ordered_revenue)} ₽`}</b></div>
+     {data?.delivered_available&&<div><span><i className="delivered"/>{secondLabel}</span><b>{hoveredPoint.delivered_units===null?'Нет данных':num(hoveredPoint.delivered_units)+' шт.'}{hoveredPoint.delivery_partial?' · неполные данные':''}</b></div>}
     </div>}
     <svg className="sales-chart-svg" viewBox={`0 0 ${width} ${height}`} role="img"
      aria-label="График заказов по дням: проведите по графику для выбора диапазона"
@@ -231,7 +232,7 @@ function SalesHistoryChart({data,state,act,inv,period,setPeriod,chartWindow,sku,
      <path d={orderedPath} fill="none" stroke="#168cf0" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"/>
      {points.map((p,i)=><g key={p.date} onMouseEnter={()=>setHovered(i)} onMouseLeave={()=>setHovered(null)} onFocus={()=>setHovered(i)} onBlur={()=>setHovered(null)}
        onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();setSelectedRange(old=>old&&old[0]===old[1]?[old[0],p.date]:[p.date,p.date]);}}}
-       tabIndex={0} role="button" aria-label={`${fmtDay(p.date)}: заказано ${p.ordered_units}, доставлено ${p.delivered_units??'нет данных'}. Нажмите Enter для выбора даты или окончания диапазона.`}>
+       tabIndex={0} role="button" aria-label={`${fmtDay(p.date)}: заказано ${p.ordered_units}, ${secondLabel.toLowerCase()} ${p.delivered_units??'нет данных'}. Нажмите Enter для выбора даты или окончания диапазона.`}>
       <rect x={x(i)-plotWidth/Math.max(1,points.length-1)/2} y={top} width={plotWidth/Math.max(1,points.length-1)} height={plotHeight+12} fill="transparent"/>
       {hovered===i&&<line x1={x(i)} x2={x(i)} y1={top} y2={top+plotHeight} stroke="#abc8df" strokeDasharray="3 4"/>}
       <circle cx={x(i)} cy={y(p.ordered_units)} r={hovered===i?5:4} fill="#fff" stroke="#168cf0" strokeWidth="2.5"/>
@@ -243,8 +244,8 @@ function SalesHistoryChart({data,state,act,inv,period,setPeriod,chartWindow,sku,
     {selectedTotal&&<div className="sales-range-summary" role="status" aria-live="polite">
      <span className="sales-range-dates">{fmtRangeDate(selectedTotal.from)} — {fmtRangeDate(selectedTotal.to)} · {selectedTotal.days} дн.</span>
      <span>Заказано: <strong>{num(selectedTotal.orderedUnits)} шт.</strong></span>
-     <span>На сумму: <strong>{num(selectedTotal.orderedAmount)} ₽</strong></span>
-     {selectedTotal.deliveredKnownDays>0&&<span>Доставлено: <strong>{num(selectedTotal.deliveredUnits)} шт.</strong>{!selectedTotal.deliveryComplete&&<small> (неполные данные)</small>}</span>}
+     {showOrderRevenue&&<span>На сумму: <strong>{num(selectedTotal.orderedAmount)} ₽</strong></span>}
+     {selectedTotal.deliveredKnownDays>0&&<span>{secondLabel}: <strong>{num(selectedTotal.deliveredUnits)} шт.</strong>{!selectedTotal.deliveryComplete&&<small> (неполные данные)</small>}</span>}
      <button type="button" className="sales-range-reset" onClick={()=>setSelectedRange(null)}>Сбросить интервал</button>
     </div>}
   </>}
@@ -954,7 +955,7 @@ function App(){
     <Routes>
      <Route path="/connection" element={<Connection/>}/>
      {['overview','finance','stocks','forecast'].map(section=><Route key={section} path={'/wb/'+section}
-      element={wbId?<WbAnalytics key={wbId+section} section={section} accountId={wbId} api={api} Table={Table} Card={Card}/>
+      element={wbId?<WbAnalytics key={wbId+section} section={section} accountId={wbId} api={api} Table={Table} Card={Card} SalesChart={SalesHistoryChart}/>
        :<Navigate to="/connection" replace/>}/>)}
      <Route path="/wb/slot-alerts" element={wbId?<WbSlotAlerts key={wbId} accountId={wbId} api={api}/>:<Navigate to="/connection" replace/>}/>
      <Route path="/admin/users" element={me.user.role==='admin'?<AdminUsers/>:<Navigate to="/" replace/>}/>

@@ -1,5 +1,7 @@
 import {useEffect, useState} from 'react';
-import {RefreshCw} from 'lucide-react';
+import {Boxes, Package, RefreshCw, Truck, Warehouse} from 'lucide-react';
+import {getDigitizationPeriod} from './digitization-period.mjs';
+import {salesSelectionWindow} from './sales-chart-range.mjs';
 
 const format = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 2});
 const number = value => value == null ? '—' : format.format(value);
@@ -85,9 +87,45 @@ function Finance({data, accountId, Table, Card}) {
  </>;
 }
 
-export default function WbAnalytics({section, accountId, api, Table, Card}) {
+function WbOverview({activity, stocks, period, days, setDays, Table, Card, SalesChart}) {
+ const [sku,setSku] = useState('all');
+ const [selectedRange,setSelectedRange] = useState(null);
+ const sourceDays = activity?.days || [];
+ const visible = sourceDays.filter(row=>row.date>=period.from&&row.date<=period.to);
+ const point = row=>({date:row.date,ordered_units:row.orders,delivered_units:row.sales});
+ const products = Object.entries(activity?.articles || {}).map(([sku,name])=>({sku,name:`${name} · ${sku}`}));
+ const itemRows = activity?.by_item || [];
+ const chartWindow = {points:visible.map(point),from:visible[0]?.date,to:visible.at(-1)?.date};
+ const range = salesSelectionWindow(chartWindow, selectedRange);
+ const selected = new Map(itemRows.filter(row=>row.nmId===sku).map(row=>[row.date,row]));
+ const history = visible.filter(row=>row.date>=range.from&&row.date<=range.to)
+  .map(row=>sku==='all'?row:selected.get(row.date)||{date:row.date,orders:0,sales:0,returns:0});
+ const stockRows = stocks?.rows || [];
+ const total = (filter,key)=>stocks ? stockRows.filter(filter).reduce((sum,row)=>sum+row[key],0) : null;
+ return <>
+  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 my-6 overview-metrics">
+   <Card label="Доступно на складах WB" value={total(r=>r.model==='FBW','quantity')} note="Единиц · FBW" icon={Boxes} to="/wb/stocks"/>
+   <Card label="Доступно на складах продавца" value={total(r=>r.model==='FBS','quantity')} note="Единиц · FBS" icon={Warehouse} to="/wb/stocks"/>
+   <Card label="В пути к покупателям" value={total(()=>true,'to_client')} note="Единиц" icon={Truck} to="/wb/stocks"/>
+   <Card label="Товары в отчёте об остатках" value={stocks ? new Set(stockRows.map(row=>row.nmId)).size : null} note="Артикулов WB" icon={Package} to="/wb/stocks"/>
+  </div>
+  <SalesChart data={{delivered_available:true,delivery_label:'Продано',by_sku:itemRows.map(row=>({...point(row),sku:row.nmId}))}}
+   inv={{products}} period={days} setPeriod={setDays} chartWindow={chartWindow}
+   externalRefresh showOrderRevenue={false}
+   sku={sku} setSku={setSku} selectedRange={selectedRange} setSelectedRange={setSelectedRange}/>
+  <section className="panel mt-5">
+   <h2>Заказы, продажи и возвраты по дням</h2>
+   <Table rows={history} columns={[
+    ['date','Дата'],['orders','Заказы без отмен',number],['sales','Продажи',number],['returns','Возвраты',number],
+   ]}/>
+  </section>
+ </>;
+}
+
+export default function WbAnalytics({section, accountId, api, Table, Card, SalesChart}) {
  const url = '/wb/accounts/' + accountId + '/analytics';
- const [period, setPeriod] = useState(() => initialPeriod(section));
+ const [period, setPeriod] = useState(() => section === 'overview' ? getDigitizationPeriod(14) : initialPeriod(section));
+ const [days, setDays] = useState(14);
  const [data, setData] = useState(null);
  const [busy, setBusy] = useState(false);
  const [error, setError] = useState('');
@@ -111,11 +149,11 @@ export default function WbAnalytics({section, accountId, api, Table, Card}) {
   return () => {active=false; clearTimeout(timer);};
  }, [url, busy]);
 
- async function sync(kind) {
+ async function sync(kind, dates=period) {
   setBusy(true);
   setError('');
   try {
-   const body = kind === 'stocks' ? {section: kind} : {section: kind, date_from: period.from, date_to: period.to};
+   const body = kind === 'stocks' ? {section: kind} : {section: kind, date_from: dates.from, date_to: dates.to};
    await api(url + '/sync', body);
   } catch (e) {
    setError(e.message);
@@ -128,23 +166,27 @@ export default function WbAnalytics({section, accountId, api, Table, Card}) {
  const lock = busy || running;
  const validPeriod = period.from && period.to && period.from <= period.to;
  const activity = data?.activity;
- const activityTotals = activity?.days.reduce((totals, day) => ({
-  orders: totals.orders + day.orders, sales: totals.sales + day.sales, returns: totals.returns + day.returns,
- }), {orders:0,sales:0,returns:0});
+ function selectOverviewDays(value) {
+  const next = getDigitizationPeriod(value);
+  setDays(value);
+  setPeriod(next);
+  if (!lock && (!activity || activity.start > next.from || activity.end < next.to)) sync('activity',next);
+ }
  const buttons = {
-  overview: [['activity','Обновить заказы и продажи']],
+  overview: [['activity','Обновить заказы и продажи'],['stocks','Обновить остатки']],
   finance: [['finance','Загрузить отчёты WB']],
   stocks: [['stocks','Обновить остатки']],
   forecast: [['activity','Обновить заказы'],['stocks','Обновить остатки']],
  };
  return <>
   <header className="overview-heading">
-   <div><h1>{sections[section]}</h1>
+   <div><h1>{section==='overview'?'Обзор кабинета':sections[section]}</h1>
+    {section==='overview'&&<p className="muted mt-2">Продажи и остатки Wildberries</p>}
     <p className="muted">{activeData?.start && `Данные за ${activeData.start} — ${activeData.end}`}
      {activeData?.at && ` · обновлено ${new Date(activeData.at).toLocaleString('ru-RU')}`}</p>
    </div>
    <div className="flex flex-wrap gap-2 items-center">
-    {section !== 'stocks' && <>
+    {section !== 'stocks' && section !== 'overview' && <>
      <input type="date" aria-label="Начало периода" value={period.from} onChange={e=>setPeriod({...period,from:e.target.value})}/>
      <input type="date" aria-label="Конец периода" value={period.to} onChange={e=>setPeriod({...period,to:e.target.value})}/>
     </>}
@@ -155,17 +197,9 @@ export default function WbAnalytics({section, accountId, api, Table, Card}) {
   {(error || data?.job?.error) && <p className="notice" role="alert">{error || data.job.error}</p>}
   {lock && <p className="notice" role="status">Загружаем данные WB. Финансовая выгрузка может занять несколько минут.</p>}
   {section === 'finance' && <Finance key={data?.finance?.start + ':' + data?.finance?.end} data={data?.finance} accountId={accountId} Table={Table} Card={Card}/>}
-  {section === 'overview' && activityTotals && <div className="metrics">
-   <Card label="Заказы без отмен" value={activityTotals.orders}/>
-   <Card label="Продажи" value={activityTotals.sales}/>
-   <Card label="Возвраты" value={activityTotals.returns}/>
-  </div>}
-  {section === 'overview' && <section className="panel">
-   <h2>Оперативные данные по дням</h2>
-   <Table rows={activity?.days || []} columns={[
-    ['date','Дата'],['orders','Заказы без отмен',number],['sales','Продажи',number],['returns','Возвраты',number],
-   ]}/>
-  </section>}
+  {section === 'overview' && <WbOverview key={accountId + (activity?.by_item?'items':'all')}
+   activity={activity} stocks={data?.stocks} period={period} days={days}
+   setDays={selectOverviewDays} Table={Table} Card={Card} SalesChart={SalesChart}/>}
   {section === 'stocks' && <section className="panel">
    <h2>Остатки по складам</h2>
    <Table rows={data?.stocks?.rows || []} columns={[

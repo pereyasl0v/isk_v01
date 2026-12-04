@@ -30,6 +30,23 @@ class WbAnalyticsTests(unittest.TestCase):
         self.assertEqual(sum(r['quantity'] for r in data['items']), 7)
         self.assertTrue(all(r['detail'] for r in data['reports']))
 
+    def test_activity_supports_product_chart_without_counting_cancelled_orders(self):
+        day = '2026-11-23'
+        product = {'date': day, 'nmId': 10, 'supplierArticle': 'Шпилькосъёмник',
+                   'warehouseType': 'Склад WB'}
+        client = AnalyticsClient('token')
+        with patch.object(client, 'fetch', side_effect=[
+            [{**product, 'srid': 'a', 'isCancel': False, 'lastChangeDate': day},
+             {**product, 'srid': 'b', 'isCancel': True, 'lastChangeDate': day}],
+            [{**product, 'saleID': 'S1', 'lastChangeDate': day}],
+        ]):
+            result = client.activity(date(2026, 11, 23), date(2026, 11, 24))
+        self.assertEqual(result['by_item'], [
+            {'nmId': '10', 'date': day, 'orders': 1, 'sales': 1, 'returns': 0},
+        ])
+        self.assertEqual(result['days'][1]['orders'], 0)
+        self.assertEqual(result['articles'], {'10': 'Шпилькосъёмник'})
+
     def test_forecast_does_not_assign_seller_orders_to_wb_warehouses(self):
         rows = [{'nmId': '10', 'model': 'FBW', 'quantity': 5},
                 {'nmId': '10', 'model': 'FBW', 'quantity': 9},

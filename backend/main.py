@@ -641,7 +641,7 @@ def sync_wb_analytics(account_id: str, body: WbAnalyticsSync, request: Request,
     if body.section != 'stocks':
         if first is None or last is None or not first <= last <= today or (last-first).days >= 90:
             raise HTTPException(422,'Выберите период до 90 дней с окончанием не позже сегодня.')
-        if body.section == 'activity' and (today-first).days >= 90:
+        if body.section == 'activity' and (today-first).days > 90:
             raise HTTPException(422,'Оперативная статистика WB доступна за последние 90 дней.')
     try:
         token = decrypt_wb_token(account['api_token_ciphertext'],ENCRYPTION_KEY)
