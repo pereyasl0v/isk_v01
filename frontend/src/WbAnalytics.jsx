@@ -32,7 +32,17 @@ function Finance({data, accountId, Table}) {
   try { return JSON.parse(localStorage.getItem(storageKey)) || {}; }
   catch { return {}; }
  });
- const [tax, setTax] = useState('');
+ const rateKey = 'isk:wb:usn-rate:' + accountId;
+ const [taxRate, setTaxRate] = useState(() => {
+  try { return localStorage.getItem(rateKey) ?? '6'; }
+  catch { return '6'; }
+ });
+ function saveTaxRate(event) {
+  const value = event.target.value;
+  setTaxRate(value);
+  if(value==='' || !event.target.validity.valid)return;
+  try { localStorage.setItem(rateKey,value); } catch {}
+ }
  const [expenses, setExpenses] = useState('');
  if (!data) return <p className="notice">Загрузите еженедельные отчёты WB за выбранный период.</p>;
  const {totals, reports, items} = data;
@@ -49,8 +59,13 @@ function Finance({data, accountId, Table}) {
  const complete = reports.every(report => report.detail);
  const covered = complete && items.every(row => costs[costKey(row)] !== undefined && costs[costKey(row)] !== '');
  const cogs = covered ? items.reduce((sum, row) => sum + row.quantity * Number(costs[costKey(row)]), 0) : null;
- const profit = covered && tax !== '' && expenses !== '' ? totals.payable - cogs - Number(tax) - Number(expenses) : null;
  const realized = totals.sales;
+ const rate = Number(taxRate);
+ const taxBase = Number.isFinite(realized) ? Math.max(0,realized) : null;
+ const tax = taxBase !== null && taxRate !== '' && Number.isFinite(rate) && rate >= 0 && rate <= 100
+  ? Math.round(taxBase * rate) / 100 : null;
+ const profit = covered && tax !== null && expenses !== ''
+  ? Math.round((totals.payable - cogs - tax - Number(expenses)) * 100) / 100 : null;
  const margin = profit != null && realized ? number(profit / realized * 100) + '%' : undefined;
  const quantity = complete ? items.reduce((sum,row)=>sum+row.quantity,0) : null;
  const metrics = [
@@ -65,11 +80,11 @@ function Finance({data, accountId, Table}) {
   {label:'Обработка товара', value:totals.processing},
   {label:'Себестоимость продаж', value:cogs, icon:Calculator},
   {label:'Операционные расходы', value:expenses==='' ? null : Number(expenses)},
-  {label:'Налоги', value:tax==='' ? null : Number(tax), icon:ReceiptText},
+  {label:'Расчётный налог УСН', value:tax, note:tax==null?undefined:`${number(rate)}% от ${money(taxBase)}`, icon:ReceiptText},
  ].filter(metric=>Number.isFinite(metric.value));
  return <DigitizationLayout
   header={<>
-   {!periodComplete && <p className="notice" role="status">Отчёты WB покрывают {reportDays.size} из {requestedDays} дн. периода. Предварительная прибыль учитывает загруженные отчёты и введённые суммы налога и расходов целиком.</p>}
+   {!periodComplete && <p className="notice" role="status">Отчёты WB покрывают {reportDays.size} из {requestedDays} дн. периода. Предварительная прибыль учитывает реализацию по загруженным отчётам и введённые расходы целиком.</p>}
    {!complete && <p className="notice" role="status">По части отчётов доступны только итоговые суммы WB.</p>}
   </>}
   metrics={metrics.length>0&&metrics.map(metric=><Metric key={metric.label} {...metric}/>)}
@@ -89,9 +104,10 @@ function Finance({data, accountId, Table}) {
   </DigitizationSection>}
   expenses={<DigitizationSection title="Налоги и операционные расходы">
    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-    <label className="field">Налог за период, ₽<input type="number" step="0.01" value={tax} onChange={e=>setTax(e.target.value)}/></label>
+    <label className="field">УСН «Доходы», %<input type="number" min="0" max="100" step="0.01" value={taxRate} onChange={saveTaxRate}/></label>
     <label className="field">Расходы вне WB за период, ₽<input type="number" step="0.01" value={expenses} onChange={e=>setExpenses(e.target.value)}/></label>
    </div>
+   {tax!=null&&<p className="muted mt-2">Оценка УСН по реализации WB до удержаний, без учёта страховых взносов.</p>}
   </DigitizationSection>}
   operations={<DigitizationSection title="Еженедельные отчёты WB" last>
    <Table rows={reports} label="Еженедельные отчёты WB" columns={[
