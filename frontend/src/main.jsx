@@ -1,3 +1,4 @@
+import AccountSwitcher from './AccountSwitcher';
 import StockInventoryLayout from './StockInventoryLayout';
 import ScrollTable from "./ScrollTable";
 import React, {useEffect, useState, createContext, useContext, useRef} from 'react';
@@ -789,7 +790,13 @@ function AppNavigation({items,username,onLogout}){
   </dialog>
  </>;
 }
-function RequireOzon({children}){const {me}=useApp();return ozonCabinetId(me)?children:<Navigate to="/connection" replace/>}
+function RequireOzon({children}){
+ const {me}=useApp();
+ const location=useLocation();
+ const wb=selectedCabinet(me)?.marketplace==='wb';
+ const routes={'/':'/wb/overview','/digitization':'/wb/finance','/stocks':'/wb/stocks','/replenishment':'/wb/forecast'};
+ return ozonCabinetId(me)?children:<Navigate to={wb?(routes[location.pathname]||'/wb/overview'):'/connection'} replace/>;
+}
 function App(){
  const location=useLocation();
  const [me,setMe]=useState(null);const [state,setState]=useState(null);const [inv,setInv]=useState(null);const [hist,setHist]=useState(null);const [digi,setDigi]=useState(null);const [sales,setSales]=useState(null);
@@ -802,13 +809,14 @@ function App(){
   if(currentOzon.current===accountId){setInv(i);setHist(h);setDigi(d);setSales(sa)}
  }
  function clearData(){currentOzon.current=null;runningJob.current=null;setState(null);setInv(null);setHist(null);setDigi(null);setSales(null)}
- async function reload(){
+ async function reload(onLoaded){
   try{
    const auth=await api('/auth/me');
    const accountId=ozonCabinetId(auth);
    if(currentOzon.current!==accountId)clearData();
    currentOzon.current=accountId;
    setMe(auth);
+   if(typeof onLoaded==="function")onLoaded();
    if(accountId){
     const [s]=await Promise.all([api('/state'),loadData(accountId)]);
     if(currentOzon.current===accountId&&s.account_id===accountId)setState(s);
@@ -919,7 +927,11 @@ function App(){
      </button>
     </div>}
     <div className="header-actions ml-auto">
-     <NavLink to="/connection" className="account"><span className={'status-dot '+(!cabinet?'offline':'')}/>{cabinet?(cabinet.marketplace==='wb'?'WB':'Ozon')+' · Кабинет '+(cabinet.sid?cabinet.sid.slice(0,8)+'…':cabinet.client_id):'Выбрать кабинет'}</NavLink>
+     <AccountSwitcher accounts={me.accounts||[]} current={cabinet} selectAccount={async (account, beforeReload)=>{
+      await api('/accounts/select',{account_id:account.id});
+      setLoading(true);
+      await reload(beforeReload);
+     }}/>
      <button className="logout-button" onClick={logout}><LogOut size={16}/> Выйти</button>
     </div>
    </header>
@@ -936,7 +948,7 @@ function App(){
      <Route path="/connection" element={<Connection/>}/>
      {['overview','finance','stocks','forecast'].map(section=><Route key={section} path={'/wb/'+section}
       element={wbId?<WbAnalytics key={wbId+section} section={section} accountId={wbId} api={api} Table={Table} Card={Card} SalesChart={SalesHistoryChart}/>
-       :<Navigate to="/connection" replace/>}/>)}
+       :<Navigate to={ozonId?({overview:"/",finance:"/digitization",stocks:"/stocks",forecast:"/replenishment"}[section]):"/connection"} replace/>}/>)}
      <Route path="/wb/slot-alerts" element={wbId?<WbSlotAlerts key={wbId} accountId={wbId} api={api}/>:<Navigate to="/connection" replace/>}/>
      <Route path="/admin/users" element={me.user.role==='admin'?<AdminUsers/>:<Navigate to="/" replace/>}/>
      <Route path="/" element={<RequireOzon><Overview key={me.active_account_id}/></RequireOzon>}/>

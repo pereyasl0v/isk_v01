@@ -361,7 +361,7 @@ export default function MarketCalculator({ shipment } = {}) {
         {draft.grossWeightMode === "kg"
           ? <NumberField label="Общий вес брутто всей поставки" value={draft.totalGrossWeightKg} onChange={value => setDraft(current => ({ ...current, totalGrossWeightKg: value }))} unit="кг" help="Включая упаковку, для всех товаров вместе." />
           : <NumberField label="Вес упаковки от нетто" value={draft.packagingWeightPercent} onChange={value => setDraft(current => ({ ...current, packagingWeightPercent: value }))} unit="%" help="Для всех товаров. Брутто = нетто + вес упаковки." />}
-        <BatchOutput label="Общий вес брутто" value={volumeFormat.format(batchGrossWeight(draft)) + " кг"} />
+        {draft.grossWeightMode !== "kg" && <BatchOutput label="Общий вес брутто" value={volumeFormat.format(batchGrossWeight(draft)) + " кг"} />}
 
       </div>
 
@@ -404,7 +404,7 @@ export default function MarketCalculator({ shipment } = {}) {
             <div className="mc-field-grid mc-batch-totals" aria-label="Параметры партии">
               <BatchOutput label="Объём партии" value={volume > 0 ? volumeFormat.format(volume) + " м³" : "—"} />
               <BatchOutput label="Вес нетто партии" value={netWeight > 0 ? volumeFormat.format(netWeight) + " кг" : "—"} />
-              <BatchOutput label="Вес брутто партии" value={netWeight > 0 ? volumeFormat.format((batchGrossWeight(draft) * netWeight / totalNetWeight)) + " кг" : "—"} />
+              {draft.grossWeightMode !== "kg" && <BatchOutput label="Вес брутто партии" value={netWeight > 0 ? volumeFormat.format((batchGrossWeight(draft) * netWeight / totalNetWeight)) + " кг" : "—"} />}
               <BatchOutput label="Стоимость товара в юанях" value={volumeFormat.format(goodsYuan) + " ¥"} />
               {route && <BatchOutput label="Стоимость товара в рублях в Китае" value={money(goodsYuan * n(yuanRate))} />}
             </div>
