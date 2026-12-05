@@ -30,7 +30,7 @@ class AnalyticsClient(Wildberries):
                              params=params, allow_empty=True)
 
     def finance(self, start, end):
-        period = {'dateFrom': str(start), 'dateTo': str(end), 'period': 'weekly'}
+        period = {'dateFrom': str(start), 'dateTo': str(end), 'period': 'daily'}
         reports = []
         while True:
             batch = self.fetch(f'{FINANCE}/list', 'Финансы',
@@ -38,8 +38,6 @@ class AnalyticsClient(Wildberries):
             reports.extend(batch)
             if len(batch) < 1000:
                 break
-        # The weekly API can return documents crossing the chosen boundary.
-        # Only complete reports can be reconciled against their payable totals.
         reports = [r for r in reports if str(start) <= r['dateFrom'][:10]
                    and r['dateTo'][:10] <= str(end)]
         details = []
@@ -55,7 +53,23 @@ class AnalyticsClient(Wildberries):
                 if next_cursor <= cursor:
                     raise WildberriesApiError('WB повторил страницу финансового отчёта.')
                 cursor = next_cursor
-        return summarize_finance(reports, details)
+        result = summarize_finance(reports, details)
+        by_day = defaultdict(list)
+        report_days = {}
+        for report in reports:
+            day = report['dateFrom'][:10]
+            if day != report['dateTo'][:10]:
+                raise WildberriesApiError('WB вернул многодневный отчёт при запросе ежедневных.')
+            by_day[day].append(report)
+            report_days[int(report['reportId'])] = day
+        day_details = defaultdict(list)
+        for row in details:
+            day = report_days.get(int(row['reportId']))
+            if day is not None:
+                day_details[day].append(row)
+        result['days'] = {day: summarize_finance(group, day_details[day])
+                          for day, group in by_day.items()}
+        return result
 
     def stocks(self):
         rows = []

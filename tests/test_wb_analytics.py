@@ -7,7 +7,7 @@ from backend.wildberries import WildberriesApiError
 
 
 def report(report_id, for_pay, delivery, storage, processing, payable):
-    return {'reportId': report_id, 'dateFrom': '2026-11-23', 'dateTo': '2026-11-29',
+    return {'reportId': report_id, 'dateFrom': '2026-11-23', 'dateTo': '2026-11-23',
             'currency': 'RUB', 'retailAmountSum': for_pay, 'forPaySum': for_pay,
             'deliveryServiceSum': delivery, 'paidStorageSum': storage,
             'paidAcceptanceSum': processing, 'bankPaymentSum': payable}
@@ -26,10 +26,28 @@ class WbAnalyticsTests(unittest.TestCase):
         client = AnalyticsClient('token')
         with patch.object(client, 'fetch', side_effect=[[main, buyout], rows + rows[:1], []]) as fetch:
             data = client.finance(date(2026, 11, 23), date(2026, 11, 29))
+        self.assertTrue(all(call.kwargs['body']['period'] == 'daily' for call in fetch.call_args_list))
+        self.assertEqual(data['days']['2026-11-23']['totals'], data['totals'])
+        self.assertNotIn('2026-11-24', data['days'])
         self.assertEqual(fetch.call_args.kwargs['body']['rrdId'], 1)
         self.assertEqual(data['totals']['payable'], 1975.51)
         self.assertEqual(sum(r['quantity'] for r in data['items']), 7)
         self.assertTrue(all(r['detail'] for r in data['reports']))
+
+    def test_daily_reports_keep_returns_and_expenses_on_their_own_date(self):
+        first = report(9007199254740992, 100, 0, 0, 0, 100)
+        second = dict(report(9007199254740993, -100, 8, 0, 0, -108),
+                      dateFrom='2026-11-24', dateTo='2026-11-24')
+        rows = [dict(reportId=r['reportId'], rrdId=i, docTypeName=doc, quantity=1, nmId=10)
+                for i, (r, doc) in enumerate([(first, 'Продажа'), (second, 'Возврат')], 1)]
+        client = AnalyticsClient('token')
+        with patch.object(client, 'fetch', side_effect=[[first, second], rows, []]):
+            data = client.finance(date(2026, 11, 23), date(2026, 11, 25))
+        self.assertEqual(data['items'], [])
+        self.assertEqual(data['totals']['payable'], -8)
+        self.assertEqual(data['days']['2026-11-24']['items'][0]['quantity'], -1)
+        self.assertEqual(data['days']['2026-11-24']['totals']['payable'], -108)
+        self.assertNotIn('2026-11-25', data['days'])
 
     def test_activity_supports_product_chart_without_counting_cancelled_orders(self):
         day = '2026-11-23'

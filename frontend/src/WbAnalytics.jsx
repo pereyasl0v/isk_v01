@@ -14,10 +14,8 @@ const dateFormat = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Europe/Moscow'})
 function initialPeriod(section) {
  const today = new Date();
  if (section === 'finance') {
-  const [year, month] = dateFormat.format(today).split('-').map(Number);
-  const end = new Date(Date.UTC(year, month - 1, 0, 12));
-  return {from: dateFormat.format(new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), 1, 12))),
-          to: dateFormat.format(end)};
+  const to = dateFormat.format(today);
+  return {from: to.slice(0, 7) + '-01', to};
  }
  return {from: dateFormat.format(new Date(today.getTime() - 14 * 86400000)),
          to: dateFormat.format(new Date(today.getTime() - 86400000))};
@@ -26,7 +24,7 @@ function initialPeriod(section) {
 const productColumns = [['nmId', 'Артикул WB'], ['article', 'Артикул продавца'], ['size', 'Размер']];
 const costKey = row => [row.nmId, row.size, row.barcode].join('|');
 
-function Finance({data, accountId, Table}) {
+function Finance({data: snapshot, accountId, Table}) {
  const storageKey = 'isk:wb:costs:' + accountId;
  const [costs, setCosts] = useState(() => {
   try { return JSON.parse(localStorage.getItem(storageKey)) || {}; }
@@ -43,10 +41,31 @@ function Finance({data, accountId, Table}) {
   if(value==='' || !event.target.validity.valid)return;
   try { localStorage.setItem(rateKey,value); } catch {}
  }
- const [expenses, setExpenses] = useState('');
- if (!data) return <p className="notice">Загрузите еженедельные отчёты WB за выбранный период.</p>;
+ const [day, setDay] = useState('');
+ const expenseKey = 'isk:wb:daily-expenses:' + accountId;
+ const [expenseMap, setExpenseMap] = useState(() => {
+  try { return JSON.parse(localStorage.getItem(expenseKey)) || {}; } catch { return {}; }
+ });
+ function setExpense(date, value) {
+  const next = {...expenseMap, [date]: value};
+  setExpenseMap(next);
+  try { localStorage.setItem(expenseKey, JSON.stringify(next)); } catch {}
+ }
+ const [legacyExpenses, setLegacyExpenses] = useState('0');
+ if (!snapshot) return <p className="notice">Загрузите ежедневные отчёты WB за выбранный период.</p>;
+ const dates = [];
+ for (let t = Date.parse(snapshot.start); t <= Date.parse(snapshot.end); t += 86400000)
+  dates.push(new Date(t).toISOString().slice(0,10));
+ const picker = snapshot.days && <label className="field">Показать прибыль
+  <select value={day} onChange={event=>setDay(event.target.value)}>
+   <option value="">За весь период</option>
+   {dates.map(date=><option key={date} value={date}>{date}{snapshot.days[date] ? '' : ' · нет отчёта'}</option>)}
+  </select></label>;
+ const data = day ? snapshot.days?.[day] && {...snapshot.days[day], start:day, end:day} : snapshot;
+ if (!data?.reports.length) return <>{picker}<p className="notice">За выбранные даты в выгрузке WB пока нет отчётов. Прибыль ещё неизвестна.</p></>;
  const {totals, reports, items} = data;
- if (!reports.length) return <p className="notice">За выбранный период WB не вернул закрытых еженедельных отчётов.</p>;
+ const expenseDates = day ? [day] : dates;
+ const expenses = snapshot.days ? expenseDates.reduce((sum,date)=>sum + Number(expenseMap[date] || 0),0) : Number(legacyExpenses);
  const reportDays = new Set();
  for (const report of reports) {
   const end = Date.parse(report.end);
@@ -64,12 +83,12 @@ function Finance({data, accountId, Table}) {
  const taxBase = Number.isFinite(realized) ? Math.max(0,realized) : null;
  const tax = taxBase !== null && taxRate !== '' && Number.isFinite(rate) && rate >= 0 && rate <= 100
   ? Math.round(taxBase * rate) / 100 : null;
- const profit = covered && tax !== null && expenses !== ''
+ const profit = covered && tax !== null
   ? Math.round((totals.payable - cogs - tax - Number(expenses)) * 100) / 100 : null;
  const margin = profit != null && realized ? number(profit / realized * 100) + '%' : undefined;
  const quantity = complete ? items.reduce((sum,row)=>sum+row.quantity,0) : null;
  const metrics = [
-  {label:periodComplete?'Чистая прибыль/Марж-сть':'Чистая прибыль (предварительно)',
+  {label:periodComplete && !snapshot.days ? 'Чистая прибыль/Марж-сть' : 'Чистая прибыль (предварительно)',
    value:profit, note:periodComplete?margin:[`Отчёты за ${reportDays.size} из ${requestedDays} дн.`, margin].filter(Boolean).join(' · '),
    icon:Boxes},
   {label:'Реализация', value:realized, note:quantity == null ? undefined : number(quantity)+' шт.'},
@@ -79,12 +98,15 @@ function Finance({data, accountId, Table}) {
   {label:'Хранение', value:totals.storage, icon:Boxes},
   {label:'Обработка товара', value:totals.processing},
   {label:'Себестоимость продаж', value:cogs, icon:Calculator},
-  {label:'Операционные расходы', value:expenses==='' ? null : Number(expenses)},
+  {label:'Операционные расходы', value:expenses},
   {label:'Расчётный налог УСН', value:tax, note:tax==null?undefined:`${number(rate)}% от ${money(taxBase)}`, icon:ReceiptText},
  ].filter(metric=>Number.isFinite(metric.value));
  return <DigitizationLayout
   header={<>
+   {picker}
+   {!snapshot.days && <p className="notice">Сохранён недельный отчёт. Чтобы выбрать день, нажмите «Обновить период».</p>}
    {!periodComplete && <p className="notice" role="status">Отчёты WB покрывают {reportDays.size} из {requestedDays} дн. периода. Предварительная прибыль учитывает реализацию по загруженным отчётам и введённые расходы целиком.</p>}
+   {complete && !covered && <p className="notice">Для расчёта чистой прибыли укажите себестоимость проданных или возвращённых товаров ниже.</p>}
    {!complete && <p className="notice" role="status">По части отчётов доступны только итоговые суммы WB.</p>}
   </>}
   metrics={metrics.length>0&&metrics.map(metric=><Metric key={metric.label} {...metric}/>)}
@@ -105,12 +127,16 @@ function Finance({data, accountId, Table}) {
   expenses={<DigitizationSection title="Налоги и операционные расходы">
    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
     <label className="field">УСН «Доходы», %<input type="number" min="0" max="100" step="0.01" value={taxRate} onChange={saveTaxRate}/></label>
-    <label className="field">Расходы вне WB за период, ₽<input type="number" step="0.01" value={expenses} onChange={e=>setExpenses(e.target.value)}/></label>
+    {snapshot.days && expenseDates.length > 1
+     ? <div>Расходы вне WB за период: {money(expenses)}<p className="muted">Чтобы внести расходы, выберите день.</p></div>
+     : <label className="field">Расходы вне WB, ₽<input type="number" step="0.01"
+       value={snapshot.days ? expenseMap[expenseDates[0]] ?? '0' : legacyExpenses}
+       onChange={e=>snapshot.days ? setExpense(expenseDates[0], e.target.value) : setLegacyExpenses(e.target.value)}/></label>}
    </div>
    {tax!=null&&<p className="muted mt-2">Оценка УСН по реализации WB до удержаний, без учёта страховых взносов.</p>}
   </DigitizationSection>}
-  operations={<DigitizationSection title="Еженедельные отчёты WB" last>
-   <Table rows={reports} label="Еженедельные отчёты WB" columns={[
+  operations={<DigitizationSection title={snapshot.days ? "Ежедневные отчёты WB" : "Еженедельные отчёты WB"} last>
+   <Table rows={reports} label="Отчёты реализации WB" columns={[
     ['id','Номер'],['start','Начало'],['end','Окончание'],
     ['type','Тип',v=>({1:'Основной',2:'По выкупам'}[v] || (v ?? ''))],
     ['for_pay','За товар',v=>v==null?'':money(v)],['delivery','Доставка',v=>v==null?'':money(v)],
