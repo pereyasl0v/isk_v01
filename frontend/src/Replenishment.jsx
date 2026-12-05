@@ -1,3 +1,4 @@
+import {ForecastBreakdown, ForecastControls} from './ForecastLayout';
 import ForecastProductCard from './ForecastProductCard';
 import React,{useEffect,useMemo,useState} from 'react';
 
@@ -48,35 +49,18 @@ function WarehouseList({warehouses=[],periodDays=0}){
   if(!ordered.length)return <div className="forecast-empty-warehouses">Нет складов для отображения.</div>;
 
   return <div className="warehouse-breakdown">
-    <div className="warehouse-grid">
-      <div className="warehouse-grid-head">
-        <span>Склад</span>
-        <span>Остаток</span>
-        <span>Скорость расхода</span>
-        <span>Хватит на</span>
-        <span>К отгрузке</span>
-      </div>
-      {visible.map(w=><div className="warehouse-grid-row" key={w.warehouse_id}>
-        <div className="warehouse-place">
-          <strong>{w.warehouse_name||'Склад Ozon'}</strong>
-        </div>
-        <div className="warehouse-stock">
-          <strong>{n(w.available)} <small>ед.</small></strong>
-        </div>
-        <div className="warehouse-rate">
-          <strong>{Number.isFinite(w.rate)?rateFormat(w.rate)+' ед./день':'—'}</strong>
-        </div>
-        <div className="warehouse-cover">
-          <Days value={w}/>
-          <small>{w.state==='estimated'&&w.ends_at?'до '+date(w.ends_at):w.state==='empty'?'Уже нет':''}</small>
-        </div>
-        <div className="warehouse-replenishment">
-          {w.replenishment_quantity===null
-            ?<span className="forecast-plan-unknown">—</span>
-            :<strong>{n(w.replenishment_quantity)} <small>ед.</small></strong>}
-        </div>
-      </div>)}
-    </div>
+    <ForecastBreakdown headers={['Склад','Остаток','Скорость расхода','Хватит на','К отгрузке']}
+      rows={visible.map(w=>({
+        key:w.warehouse_id,
+        name:w.warehouse_name||'Склад Ozon',
+        stock:<strong>{n(w.available)}{w.available!=null&&<small> ед.</small>}</strong>,
+        rate:<strong>{Number.isFinite(w.rate)?rateFormat(w.rate)+' ед./день':'—'}</strong>,
+        coverage:<><Days value={w}/>
+          {w.state==='estimated'&&w.ends_at&&<small>до {date(w.ends_at)}</small>}</>,
+        replenishment:w.replenishment_quantity===null
+          ?<span className="forecast-plan-unknown">—</span>
+          :<strong>{n(w.replenishment_quantity)} <small>ед.</small></strong>,
+      }))}/>
     {ordered.length>6&&<button type="button" className="warehouse-more" onClick={()=>setShowAll(v=>!v)}>
       {showAll?'Свернуть список':'Показать все склады ('+n(ordered.length)+')'}
     </button>}
@@ -112,32 +96,10 @@ export default function Replenishment({inv,hist,api}){
   }).filter(item=>[item.name,item.article].join(' ').toLowerCase().includes(query));
 
   return <section className="panel replenishment-panel" aria-busy={busy}>
-    <div className="forecast-header">
-      <h3>Прогноз пополнения</h3>
-      {busy&&<span className="forecast-loading-indicator" role="status"><span className="modern-loader-ring" aria-hidden="true"/>{data?'Обновляем прогноз…':'Загружаем прогноз…'}</span>}
-      <div className="forecast-period">
-        <span className="forecast-period-label">Период расчёта и отгрузки</span>
-        <div className="forecast-windows" aria-label="Период расчёта и отгрузки">
-          {[[30,'30 дней'],[60,'60 дней'],[90,'90 дней']].map(([v,label])=>
-            <button type="button" key={v} onClick={()=>setWindow(v)} className={window===v?'selected':''}>{label}</button>
-          )}
-        </div>
-      </div>
-    </div>
-
-    <div className="forecast-controls">
-      <div className="forecast-levels" role="group" aria-label="Уровень прогноза">
-        <button type="button" aria-pressed={mode==='local'} className={mode==='local'?'active':''} onClick={()=>setMode('local')}>
-          <strong>По складам</strong>
-        </button>
-        <button type="button" aria-pressed={mode==='total'} className={mode==='total'?'active':''} onClick={()=>setMode('total')}>
-          <strong>По товару</strong>
-        </button>
-      </div>
-      <label className="search forecast-search">
-        <input aria-label="Поиск товара" placeholder="Название или артикул" value={q} onChange={e=>setQ(e.target.value)}/>
-      </label>
-    </div>
+    <ForecastControls title="Прогноз пополнения" busyText={busy&&(data?'Обновляем прогноз…':'Загружаем прогноз…')}
+      horizon={window} setHorizon={setWindow} horizonLabel="Период расчёта и отгрузки"
+      mode={mode} setMode={setMode} modes={[['local','По складам'],['total','По товару']]}
+      modeLabel="Уровень прогноза" query={q} setQuery={setQ}/>
 
     {error&&<p role="alert" className="forecast-warning">{error}</p>}
     {!inv?.at||!hist?.at?

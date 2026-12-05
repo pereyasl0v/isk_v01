@@ -19,7 +19,7 @@ function WarehouseList({rows, columns, note}) {
    <table className={'stock-warehouse-table'+(available.length>3?' stock-warehouse-wide':'')}>
     <thead><tr><th scope="col">Склад</th>{available.map(([key,label])=><th scope="col" key={key}>{label}</th>)}</tr></thead>
     <tbody>{visible.map((row,i)=><tr key={row.rowKey ?? i}>
-     <td title={hasValue(row.warehouse_id)?'ID '+row.warehouse_id:undefined}>{row.warehouse_name}</td>
+     <td title={hasValue(row.warehouse_id)?'ID '+row.warehouse_id:undefined}>{hasValue(row.warehouse_name)?row.warehouse_name:'—'}</td>
      {available.map(([key,,display=format.format])=><td key={key}>{hasValue(row[key])?display(row[key]):''}</td>)}
     </tr>)}</tbody>
    </table>
@@ -38,7 +38,7 @@ export default function StockInventoryLayout({
  return <section className="panel stock-panel">
   <div className="stock-page-heading">
    <h3>{title}</h3>
-   <div className="flex items-center flex-wrap gap-2">
+   <div className="stock-heading-controls marketplace-actions">
     {modes.length>0&&<div className="stock-mode" role="group" aria-label={modeLabel}>
      {modes.map(([value,label])=><button type="button" key={String(value)} aria-pressed={mode===value}
       className={mode===value?'selected':''} onClick={()=>setMode(value)}>{label}</button>)}

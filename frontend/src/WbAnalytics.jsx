@@ -1,3 +1,4 @@
+import DateRangeFields from './DateRangeFields';
 import WbSupplyPlan from './WbSupplyPlan';
 import StockInventoryLayout from './StockInventoryLayout';
 import {DigitizationLayout, DigitizationPage, DigitizationPeriodCard, DigitizationSection, Metric} from './DigitizationLayout';
@@ -56,7 +57,7 @@ function Finance({data: snapshot, accountId, Table}) {
  const dates = [];
  for (let t = Date.parse(snapshot.start); t <= Date.parse(snapshot.end); t += 86400000)
   dates.push(new Date(t).toISOString().slice(0,10));
- const picker = snapshot.days && <label className="field">Показать прибыль
+ const picker = snapshot.days && <label className="field digitization-day-filter">Показать прибыль
   <select value={day} onChange={event=>setDay(event.target.value)}>
    <option value="">За весь период</option>
    {dates.map(date=><option key={date} value={date}>{date}{snapshot.days[date] ? '' : ' · нет отчёта'}</option>)}
@@ -111,7 +112,7 @@ function Finance({data: snapshot, accountId, Table}) {
   </>}
   metrics={metrics.length>0&&metrics.map(metric=><Metric key={metric.label} {...metric}/>)}
   products={items.length>0&&<DigitizationSection title="Продажи и себестоимость по артикулам">
-   <Table rows={items} label="Продажи и себестоимость по артикулам" columns={[
+   <Table rows={items} tableClassName="digitization-sales-table wb-cost-table" label="Продажи и себестоимость по артикулам" columns={[
     ...productColumns,['barcode','Баркод'],['quantity','Продано за вычетом возвратов, шт',number],
     ['cost','Себестоимость единицы, ₽',(_, row)=><input type="number" min="0" step="0.01"
      aria-label={`Себестоимость ${row.article || row.nmId}, ${row.barcode || row.size}`}
@@ -147,13 +148,14 @@ function Finance({data: snapshot, accountId, Table}) {
  />;
 }
 
-function WbOverview({activity, stocks, period, days, setDays, Table, Card, SalesChart}) {
+function WbOverview({activity, stocks, period, days, setDays, busy, Table, Card, SalesChart}) {
  const [sku,setSku] = useState('all');
  const [selectedRange,setSelectedRange] = useState(null);
  const sourceDays = activity?.days || [];
  const visible = sourceDays.filter(row=>row.date>=period.from&&row.date<=period.to);
  const point = row=>({date:row.date,ordered_units:row.orders,delivered_units:row.sales});
- const products = Object.entries(activity?.articles || {}).map(([sku,name])=>({sku,name:`${name} · ${sku}`}));
+ const products = Object.entries({...activity?.articles,...stocks?.products})
+  .map(([sku,name])=>({sku,name:`${name} · ${sku}`}));
  const itemRows = activity?.by_item || [];
  const chartWindow = {points:visible.map(point),from:visible[0]?.date,to:visible.at(-1)?.date};
  const range = salesSelectionWindow(chartWindow, selectedRange);
@@ -171,10 +173,10 @@ function WbOverview({activity, stocks, period, days, setDays, Table, Card, Sales
   </div>
   <SalesChart data={{delivered_available:true,delivery_label:'Продано',by_sku:itemRows.map(row=>({...point(row),sku:row.nmId}))}}
    inv={{products}} period={days} setPeriod={setDays} chartWindow={chartWindow}
-   externalRefresh showOrderRevenue={false}
+   externalRefresh showOrderRevenue={false} periodBusy={busy}
    sku={sku} setSku={setSku} selectedRange={selectedRange} setSelectedRange={setSelectedRange}/>
   <section className="panel mt-5">
-   <h2>Заказы, продажи и возвраты по дням</h2>
+   <div className="panel-title"><h3>Заказы, продажи и возвраты по дням</h3></div>
    <Table rows={history} columns={[
     ['date','Дата'],['orders','Заказы без отмен',number],['sales','Продажи',number],['returns','Возвраты',number],
    ]}/>
@@ -285,10 +287,8 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
     <span>Данные за {finance.start} — {finance.end}</span>
     {finance.at&&<small>обновлено {new Date(finance.at).toLocaleString('ru-RU')}</small>}
    </div>}>
-   <div className="flex flex-wrap gap-2 items-center">
-    <input type="date" aria-label="Начало периода" value={period.from} onChange={e=>setPeriod({...period,from:e.target.value})}/>
-    <span className="muted">—</span>
-    <input type="date" aria-label="Конец периода" value={period.to} onChange={e=>setPeriod({...period,to:e.target.value})}/>
+   <div className="date-range-actions">
+    <DateRangeFields period={period} setPeriod={setPeriod} fromLabel="Начало периода" toLabel="Конец периода"/>
     <button className="primary digitization-refresh" type="button" disabled={lock||!validPeriod}
      onClick={()=>sync('finance')}>Обновить период <RefreshCw size={16}/></button>
    </div>
@@ -309,13 +309,13 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
  if(section==='forecast')return <WbSupplyPlan data={data} period={period} setPeriod={setPeriod}
   busy={lock} error={error||data?.job?.error} refresh={sync}/>;
  return <>
-  <header className="overview-heading">
+  <header className="overview-heading marketplace-overview-heading">
    <div><h1>Обзор кабинета</h1>
     {section==='overview'&&<p className="muted mt-2">Продажи и остатки Wildberries</p>}
     <p className="muted">{activeData?.start && `Данные за ${activeData.start} — ${activeData.end}`}
      {activeData?.at && ` · обновлено ${new Date(activeData.at).toLocaleString('ru-RU')}`}</p>
    </div>
-   <div className="flex flex-wrap gap-2 items-center">
+   <div className="marketplace-actions">
     {buttons[section].map(([kind,label])=><button key={kind} className="primary" type="button"
      disabled={lock || (kind!=='stocks' && !validPeriod)} onClick={()=>sync(kind)}>{label} <RefreshCw size={16}/></button>)}
    </div>
@@ -324,7 +324,7 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
   {lock && <p className="notice" role="status">Загружаем данные WB. Финансовая выгрузка может занять несколько минут.</p>}
   {section === 'overview' && <WbOverview key={accountId + (activity?.by_item?'items':'all')}
    activity={activity} stocks={data?.stocks} period={period} days={days}
-   setDays={selectOverviewDays} Table={Table} Card={Card} SalesChart={SalesChart}/>}
+   setDays={selectOverviewDays} busy={lock} Table={Table} Card={Card} SalesChart={SalesChart}/>}
 
  </>;
 }
