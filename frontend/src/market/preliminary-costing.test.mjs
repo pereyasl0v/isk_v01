@@ -149,3 +149,14 @@ test("Guangzhou delivery is added to the South Gates purchase in yuan only when 
   assert.equal(disabled.purchaseRub,800*3.6*11.8);
 });
 
+
+test("known total gross weight overrides packaging percent and allocates across products",()=>{
+ const draft=sample();
+ draft.selectedRoute="route2";
+ draft.packagingWeightPercent=10;
+ draft.grossWeightMode="kg";
+ draft.totalGrossWeightKg=400;
+ const result=calculatePreliminaryCost(draft);
+ assert.equal(result.summary.route2.grossWeightKg,400);
+ assert.ok(Math.abs(result.products.reduce((sum,p)=>sum+p.route2.allocatedGrossWeightKg,0)-400)<1e-8);
+});

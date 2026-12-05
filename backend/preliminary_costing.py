@@ -138,6 +138,16 @@ def clean_preliminary_cost(raw: Any) -> dict:
         result["yuanToRubRate"] = _number(raw["yuanToRubRate"], "Курс юаня")
     if "packagingWeightPercent" in raw:
         result["packagingWeightPercent"] = _number(raw["packagingWeightPercent"], "Вес упаковки от нетто")
+    if "grossWeightMode" in raw:
+        mode = raw["grossWeightMode"]
+        if mode not in ("percent", "kg"):
+            raise ValueError("Выберите способ расчёта веса брутто.")
+        result["grossWeightMode"] = mode
+        result["totalGrossWeightKg"] = _number(raw.get("totalGrossWeightKg"), "Общий вес брутто")
+        if mode == "kg":
+            net = sum(p["quantity"] * p["unitNetWeightG"] / 1000 if p["unitNetWeightG"] > 0 else p["netWeightKg"] for p in products)
+            if result["totalGrossWeightKg"] <= 0 or result["totalGrossWeightKg"] < net:
+                raise ValueError("Укажите общий вес брутто больше нуля и не меньше суммарного нетто.")
     if "selectedRoute" in raw:
         route = raw["selectedRoute"]
         if route not in ("route1", "route2"):
@@ -249,7 +259,9 @@ def calculate_preliminary_cost(data: dict) -> dict:
     def calculate_south_gates():
         net_weights = [p["netWeightKg"] for p in products]
         total_net_weight = sum(net_weights)
-        if packaging_percent is None:
+        if data.get("grossWeightMode") == "kg":
+            gross_weight = data["totalGrossWeightKg"]
+        elif packaging_percent is None:
             gross_weight = r2["grossWeightKg"] or total_net_weight
         else:
             gross_weight = total_net_weight * (1 + packaging_percent / 100)
