@@ -42,6 +42,7 @@ DEFAULT_ROUTE2 = {
 
 PRODUCT_NUMBER_FIELDS = (
     "unitPriceYuan",
+    "batchPriceYuan",
     "deliveryToSashaYuan",
     "deliveryToGuangzhouYuan",
     "dutyPercent",
@@ -101,9 +102,20 @@ def clean_preliminary_cost(raw: Any) -> dict:
         }
         for field in PRODUCT_NUMBER_FIELDS:
             clean[field] = _number(item.get(field), field)
+        for field, options in (("volumeMode", ("dimensions", "manual")),
+                               ("priceMode", ("unit", "batch"))):
+            if field in item:
+                if item[field] not in options:
+                    raise ValueError(f"Неизвестный способ ввода параметра «{field}».")
+                clean[field] = item[field]
+        for field in ("chinaDeliveryIncluded", "deliveryToGuangzhouEnabled"):
+            if field in item:
+                if not isinstance(item[field], bool):
+                    raise ValueError(f"Проверьте поле «{field}».")
+                clean[field] = item[field]
         has_dimensions = any(clean[field] for field in ("lengthCm", "widthCm", "heightCm"))
-        if not has_dimensions and 0 < clean["volumeM3"] < 0.1:
-            raise ValueError(f"Сохранённый ручной объём товара «{name}» должен быть не меньше 0,1 м³.")
+        if "volumeMode" not in item and not has_dimensions and 0 < clean["volumeM3"] < 0.1:
+            raise ValueError(f"Выберите ручной ввод объёма товара «{name}», чтобы сохранить объём меньше 0,1 м³.")
         if clean["dutyPercent"] > 100:
             raise ValueError(f"Пошлина для товара «{name}» не может быть больше 100%.")
         products.append(clean)
@@ -187,7 +199,7 @@ def _shares(products: list[dict], method: str) -> list[float]:
             for p in products
         ]
     elif method == "value":
-        weights = [p["unitPriceYuan"] * p["quantity"] for p in products]
+        weights = [_purchase_base_yuan(p) for p in products]
     else:
         weights = [float(p["quantity"]) for p in products]
     total = sum(weights)
@@ -198,10 +210,23 @@ def _shares(products: list[dict], method: str) -> list[float]:
 
 
 def _batch_volume_m3(product: dict) -> float:
+    if product.get("volumeMode") == "manual":
+        return product["volumeM3"]
     length, width, height = (product.get(field, 0) for field in ("lengthCm", "widthCm", "heightCm"))
     if not any((length, width, height)):
         return product["volumeM3"]
     return length * width * height * product["quantity"] / 1_000_000
+
+
+def _purchase_base_yuan(product: dict) -> float:
+    return product["batchPriceYuan"] if product.get("priceMode") == "batch" else product["quantity"] * product["unitPriceYuan"]
+
+
+def _china_delivery_yuan(product: dict, route: str) -> float:
+    if product.get("chinaDeliveryIncluded"):
+        return 0.0
+    delivery = product["deliveryToGuangzhouYuan"] if product.get("deliveryToGuangzhouEnabled", True) else 0.0
+    return delivery + (product["deliveryToSashaYuan"] if route == "route1" else 0.0)
 
 
 def calculate_preliminary_cost(data: dict) -> dict:
@@ -237,7 +262,7 @@ def calculate_preliminary_cost(data: dict) -> dict:
         route1_rows = []
         for product, share in zip(products, route1_shares):
             quantity = product["quantity"]
-            supplier_yuan = quantity * product["unitPriceYuan"] + product["deliveryToSashaYuan"]
+            supplier_yuan = _purchase_base_yuan(product) + _china_delivery_yuan(product, "route1")
             goods_rub = supplier_yuan * (common_rate if common_rate is not None else r1["yuanToRubRate"]) * (1 + r1["purchaseMarkupPercent"] / 100)
             freight_rub = product["volumeM3"] * freight_rate
             taxable_freight = freight_rub * r1["dutyableFreightPercent"] / 100
@@ -253,6 +278,8 @@ def calculate_preliminary_cost(data: dict) -> dict:
             route1_rows.append({
                 "id": product["id"],
                 "supplierTotalYuan": supplier_yuan,
+                "yuanToRubRate": common_rate if common_rate is not None else r1["yuanToRubRate"],
+                "freightRateRubPerM3": freight_rate,
                 "goodsRub": goods_rub,
                 "freightToRostovRub": freight_rub,
                 "taxableFreightRub": taxable_freight,
@@ -267,7 +294,7 @@ def calculate_preliminary_cost(data: dict) -> dict:
                 "costPerUnit": total / quantity,
             })
             if freight_rate and product["volumeM3"] <= 0:
-                warnings.append(f"«{product['name']}»: укажите длину, ширину и высоту одной штуки для расчёта доставки через Ростов.")
+                warnings.append(f"«{product['name']}»: укажите размеры одной штуки или общий объём коробок для расчёта доставки через Ростов.")
 
         route1_total = sum(row["totalRub"] for row in route1_rows)
         route1_summary = {
@@ -313,7 +340,7 @@ def calculate_preliminary_cost(data: dict) -> dict:
             quantity = product["quantity"]
             allocated_packaging = packaging_weight * net / total_net_weight if total_net_weight > 0 else 0.0
             allocated_gross = net + allocated_packaging
-            purchase_yuan = quantity * product["unitPriceYuan"] + product["deliveryToGuangzhouYuan"]
+            purchase_yuan = _purchase_base_yuan(product) + _china_delivery_yuan(product, "route2")
             purchase_rub = purchase_yuan * (common_rate if common_rate is not None else r2["purchaseYuanToRubRate"])
             allocated_transport = transport_rub * share
             allocated_shared = route2_shared * share
@@ -325,6 +352,8 @@ def calculate_preliminary_cost(data: dict) -> dict:
                 "allocatedGrossWeightKg": allocated_gross,
                 "allocationShare": share,
                 "purchaseTotalYuan": purchase_yuan,
+                "purchaseYuanToRubRate": common_rate if common_rate is not None else r2["purchaseYuanToRubRate"],
+                "freightYuanToRubRate": common_rate if common_rate is not None else r2["freightYuanToRubRate"],
                 "purchaseRub": purchase_rub,
                 "transportRub": allocated_transport,
                 "sharedExpensesRub": allocated_shared,

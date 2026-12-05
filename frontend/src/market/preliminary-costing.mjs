@@ -37,7 +37,10 @@ export const createProduct = () => ({
   name: "",
   article: "",
   quantity: 1,
+  priceMode: "unit",
+  batchPriceYuan: 0,
   unitPriceYuan: 0,
+  chinaDeliveryIncluded: false,
   deliveryToSashaYuan: 0,
   deliveryToGuangzhouYuan: 0,
   deliveryToGuangzhouEnabled: false,
@@ -45,6 +48,7 @@ export const createProduct = () => ({
   lengthCm: "",
   widthCm: "",
   heightCm: "",
+  volumeMode: "dimensions",
   volumeM3: 0,
   grossWeightKg: 0,
   netWeightKg: 0,
@@ -70,9 +74,20 @@ export const n = value => {
 };
 
 export function batchVolumeM3(product) {
+  if (product.volumeMode === "manual") return n(product.volumeM3);
   const dimensions = [product.lengthCm, product.widthCm, product.heightCm].map(n);
   if (dimensions.every(value => value === 0)) return n(product.volumeM3);
   return dimensions.reduce((volume, size) => volume * size, n(product.quantity)) / 1_000_000;
+}
+
+export function purchaseBaseYuan(product) {
+  return product.priceMode === "batch" ? n(product.batchPriceYuan) : n(product.quantity) * n(product.unitPriceYuan);
+}
+
+export function chinaDeliveryYuan(product, route) {
+  if (product.chinaDeliveryIncluded) return 0;
+  const delivery = product.deliveryToGuangzhouEnabled === false ? 0 : n(product.deliveryToGuangzhouYuan);
+  return delivery + (route === "route1" ? n(product.deliveryToSashaYuan) : 0);
 }
 
 export function batchNetWeightKg(product) {
@@ -107,7 +122,7 @@ function shares(products, method) {
   else if (method === "weight") weights = products.map(product =>
     n(product.grossWeightKg) || product.netWeightKg
   );
-  else if (method === "value") weights = products.map(product => n(product.unitPriceYuan) * n(product.quantity));
+  else if (method === "value") weights = products.map(product => purchaseBaseYuan(product));
   else weights = products.map(product => n(product.quantity));
   let total = weights.reduce((sum, value) => sum + value, 0);
   if (total <= 0) {
@@ -139,9 +154,8 @@ export function calculatePreliminaryCost(draft) {
 
     const route1Rows = products.map((product, index) => {
       const quantity = Math.max(1, n(product.quantity));
-      const deliveryToGuangzhouYuan = product.deliveryToGuangzhouEnabled === false ? 0 : n(product.deliveryToGuangzhouYuan);
-      const supplierTotalYuan = quantity * n(product.unitPriceYuan)
-        + n(product.deliveryToSashaYuan) + deliveryToGuangzhouYuan;
+      const deliveryToGuangzhouYuan = chinaDeliveryYuan(product, "route1");
+      const supplierTotalYuan = purchaseBaseYuan(product) + deliveryToGuangzhouYuan;
       const goodsRub = supplierTotalYuan * n(commonRate ?? route1.yuanToRubRate)
         * (1 + n(route1.purchaseMarkupPercent) / 100);
       const freightToRostovRub = n(product.volumeM3) * freightRate;
@@ -155,11 +169,13 @@ export function calculatePreliminaryCost(draft) {
       const allocatedAdditionalRub = route1Shared * route1Shares[index];
       const totalRub = taxBase + ownTaxRub + allocatedAdditionalRub;
       if (freightRate && !n(product.volumeM3)) {
-        warnings.push("«" + (product.name || "Без названия") + "»: укажите длину, ширину и высоту одной штуки для расчёта доставки через Ростов.");
+        warnings.push("«" + (product.name || "Без названия") + "»: укажите размеры одной штуки или общий объём коробок для расчёта доставки через Ростов.");
       }
       return {
         id: product.id,
         supplierTotalYuan,
+        yuanToRubRate: n(commonRate ?? route1.yuanToRubRate),
+        freightRateRubPerM3: freightRate,
         goodsRub,
         freightToRostovRub,
         taxableFreightRub,
@@ -212,8 +228,8 @@ export function calculatePreliminaryCost(draft) {
       const netWeightKg = netWeights[index];
       const allocatedPackagingKg = totalNetWeight > 0 ? packagingWeight * netWeightKg / totalNetWeight : 0;
       const allocatedGrossWeightKg = netWeightKg + allocatedPackagingKg;
-      const deliveryToGuangzhouYuan = product.deliveryToGuangzhouEnabled === false ? 0 : n(product.deliveryToGuangzhouYuan);
-      const purchaseTotalYuan = quantity * n(product.unitPriceYuan) + deliveryToGuangzhouYuan;
+      const deliveryToGuangzhouYuan = chinaDeliveryYuan(product, "route2");
+      const purchaseTotalYuan = purchaseBaseYuan(product) + deliveryToGuangzhouYuan;
       const purchaseRub = purchaseTotalYuan * n(commonRate ?? route2.purchaseYuanToRubRate);
       const allocatedTransportRub = transportRub * route2Shares[index];
       const sharedExpensesRub = route2Shared * route2Shares[index];
@@ -226,6 +242,8 @@ export function calculatePreliminaryCost(draft) {
         allocationShare: route2Shares[index],
         deliveryToGuangzhouYuan,
         purchaseTotalYuan,
+        purchaseYuanToRubRate: n(commonRate ?? route2.purchaseYuanToRubRate),
+        freightYuanToRubRate: n(commonRate ?? route2.freightYuanToRubRate),
         purchaseRub,
         transportRub: allocatedTransportRub,
         sharedExpensesRub,
