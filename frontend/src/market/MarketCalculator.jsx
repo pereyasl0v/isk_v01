@@ -345,10 +345,14 @@ export default function MarketCalculator({ shipment } = {}) {
         <label className="mc-field"><span>Дата отправки из Китая</span>
           <input type="date" value={draft.departureDate || ""} onChange={event => setDraft(current => ({ ...current, departureDate: event.target.value }))} />
         </label>
-        {route === "route2" && <label className="mc-field"><span>Дата прибытия на Южные ворота</span>
+        <label className="mc-field"><span>{route === "route1" ? "Дата прибытия в Ростов" : "Дата прибытия на Южные ворота"}</span>
           <input type="date" min={draft.departureDate || undefined} value={draft.southGatesArrivalDate || ""}
             onChange={event => setDraft(current => ({ ...current, southGatesArrivalDate: event.target.value }))} />
-        </label>}
+        </label>
+        <label className="mc-field"><span>Дата прибытия в Санкт-Петербург</span>
+          <input type="date" min={draft.southGatesArrivalDate || draft.departureDate || undefined}
+            value={draft.spbArrivalDate || ""} onChange={event => setDraft(current => ({ ...current, spbArrivalDate: event.target.value }))} />
+        </label>
       </div>
     </section>}
 

@@ -150,7 +150,8 @@ def clean_preliminary_cost(raw: Any) -> dict:
             if result["totalGrossWeightKg"] <= 0 or result["totalGrossWeightKg"] < net:
                 raise ValueError("Укажите общий вес брутто больше нуля и не меньше суммарного нетто.")
     for key, label in (("departureDate", "Дата отправки из Китая"),
-                       ("southGatesArrivalDate", "Дата прибытия на Южные ворота")):
+                       ("southGatesArrivalDate", "Дата прибытия в пункт назначения"),
+                       ("spbArrivalDate", "Дата прибытия в Санкт-Петербург")):
         value = raw.get(key)
         if value in (None, ""):
             continue
@@ -166,6 +167,9 @@ def clean_preliminary_cost(raw: Any) -> dict:
     if (result.get("departureDate") and result.get("southGatesArrivalDate")
             and result["southGatesArrivalDate"] < result["departureDate"]):
         raise ValueError("Дата прибытия не может быть раньше даты отправки из Китая.")
+    previous_arrival = result.get("southGatesArrivalDate") or result.get("departureDate")
+    if result.get("spbArrivalDate") and previous_arrival and result["spbArrivalDate"] < previous_arrival:
+        raise ValueError("Дата прибытия в Санкт-Петербург не может быть раньше предыдущего этапа.")
     if "selectedRoute" in raw:
         route = raw["selectedRoute"]
         if route not in ("route1", "route2"):

@@ -16,7 +16,8 @@ const documentDate = value => value
 
 function ShipmentDates({data, route}) {
  const dates = [["Дата отправки из Китая", data.departureDate]];
- if (route === "route2") dates.push(["Дата прибытия на Южные ворота", data.southGatesArrivalDate]);
+ dates.push([route === "route1" ? "Дата прибытия в Ростов" : "Дата прибытия на Южные ворота", data.southGatesArrivalDate]);
+ dates.push(["Дата прибытия в Санкт-Петербург", data.spbArrivalDate]);
  return <dl className="shipment-travel-dates">
   {dates.map(([label, value]) => <div key={label}>
    <dt><CalendarDays size={15} aria-hidden="true"/>{label}</dt>

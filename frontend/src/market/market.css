@@ -305,7 +305,7 @@
 
 .shipments-page .shipment-document-count{display:inline-flex;align-items:center;gap:6px;margin-top:8px;color:#617568;font-size:12px}
 
-.mc .mc-shipment-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.mc .mc-shipment-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .mc .mc-shipment-fields .mc-field{min-width:0}
 .mc .mc-shipment-fields input{min-width:0;width:100%}
 .shipment-travel-dates{display:flex;flex-wrap:wrap;gap:14px 32px;margin:16px 0}

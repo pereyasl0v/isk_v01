@@ -625,7 +625,8 @@ class Store:
                           "route":route,"quantity":summary["totalQuantity"],"total":summary["totalRub"],
                           "documents_count":documents_count,
                           "departureDate":snapshot["data"].get("departureDate"),
-                          "southGatesArrivalDate":snapshot["data"].get("southGatesArrivalDate")})
+                          "southGatesArrivalDate":snapshot["data"].get("southGatesArrivalDate"),
+                          "spbArrivalDate":snapshot["data"].get("spbArrivalDate")})
         return items
 
     def update_purchase_shipment(self,user_id,shipment_id,name,data,calculated):
