@@ -4,7 +4,7 @@ import {
   Archive, Plus, Trash2, Save, RotateCcw, Search, X,
   Package, AlertCircle, ChevronDown,
 } from "lucide-react";
-import { DEFAULT_PACKAGING_WEIGHT_PERCENT, grossWeightWithPackaging, DEFAULT_CONTAINER_VOLUME_M3, DEFAULT_ROSTOV_USD_RATE, rostovFreightRateRubPerM3, batchNetWeightKg, batchVolumeM3, calculatePreliminaryCost, createDraft, createProduct, n } from "./preliminary-costing.mjs";
+import { DEFAULT_PACKAGING_WEIGHT_PERCENT, batchGrossWeight, DEFAULT_CONTAINER_VOLUME_M3, DEFAULT_ROSTOV_USD_RATE, rostovFreightRateRubPerM3, batchNetWeightKg, batchVolumeM3, calculatePreliminaryCost, createDraft, createProduct, n } from "./preliminary-costing.mjs";
 
 export async function request(path, method = "GET", body) {
   const response = await fetch("/api" + path, {
@@ -115,11 +115,14 @@ export default function MarketCalculator({ shipment } = {}) {
   const validProducts = draft.products.filter(product => product.name.trim() && n(product.quantity) >= 1);
   const route = draft.selectedRoute;
   const validContainerVolume = route !== "route1" || n(draft.route1.containerVolumeM3) > 0;
+  const totalNetWeight = draft.products.reduce((sum, product) => sum + batchNetWeightKg(product), 0);
+  const validGrossWeight = draft.grossWeightMode !== "kg" ||
+    (n(draft.totalGrossWeightKg) > 0 && n(draft.totalGrossWeightKg) >= totalNetWeight);
   const yuanRate = route === "route1" ? draft.route1.yuanToRubRate : draft.route2.purchaseYuanToRubRate;
   const calculationDraft = useMemo(() => ({
     ...draft,
-    products: route && validContainerVolume ? draft.products.filter(product => product.name.trim() && n(product.quantity) >= 1) : [],
-  }), [draft, route, validContainerVolume]);
+    products: route && validContainerVolume && validGrossWeight ? draft.products.filter(product => product.name.trim() && n(product.quantity) >= 1) : [],
+  }), [draft, route, validContainerVolume, validGrossWeight]);
   const calculated = useMemo(() => calculatePreliminaryCost(calculationDraft), [calculationDraft]);
 
   const updateProduct = (id, key, value) => {
@@ -210,7 +213,7 @@ export default function MarketCalculator({ shipment } = {}) {
   };
 
   const formShipment = async () => {
-    if (saving || formingShipment || !route || !validContainerVolume || !validProducts.length) return;
+    if (saving || formingShipment || !route || !validContainerVolume || !validGrossWeight || !validProducts.length) return;
     if (validProducts.length !== draft.products.length) {
       setError("Заполните наименование и количество у всех товаров или удалите пустые строки.");
       return;
@@ -273,6 +276,7 @@ export default function MarketCalculator({ shipment } = {}) {
       setDraft({
         ...saved,
         selectedRoute: saved.selectedRoute ?? "",
+        grossWeightMode: saved.grossWeightMode ?? "percent",
         packagingWeightPercent: result.data.packagingWeightPercent ?? DEFAULT_PACKAGING_WEIGHT_PERCENT,
         route1: {
           ...route1,
@@ -327,7 +331,7 @@ export default function MarketCalculator({ shipment } = {}) {
         {shipmentPath
           ? <Link className="mc-button mc-button-light" to={shipmentPath}>Отмена</Link>
           : <button type="button" className="mc-button mc-button-light" onClick={openArchive}><Archive size={16} /> Архив расчётов</button>}
-        <button type="button" className="mc-button mc-button-primary" onClick={save} disabled={saving || formingShipment || !validProducts.length || !route || !validContainerVolume || (shipment && !shipmentName.trim())}><Save size={16} /> {saving ? "Сохраняем…" : shipment || recordId ? "Сохранить изменения" : "Сохранить расчёт"}</button>
+        <button type="button" className="mc-button mc-button-primary" onClick={save} disabled={saving || formingShipment || !validProducts.length || !route || !validContainerVolume || !validGrossWeight || (shipment && !shipmentName.trim())}><Save size={16} /> {saving ? "Сохраняем…" : shipment || recordId ? "Сохранить изменения" : "Сохранить расчёт"}</button>
         {!shipment && <button type="button" className="mc-icon-button" onClick={reset} title="Новый расчёт" aria-label="Новый расчёт"><RotateCcw size={17} /></button>}
       </div>
     </div>
@@ -346,8 +350,19 @@ export default function MarketCalculator({ shipment } = {}) {
         <div><h2>Общие параметры</h2></div>
         <button type="button" className="mc-button mc-button-light" onClick={addProduct}><Plus size={16} /> Добавить товар</button>
       </div>
+      {!validGrossWeight && <p className="mc-alert mc-alert-error" role="alert">Укажите общий вес брутто больше нуля и не меньше суммарного нетто ({volumeFormat.format(totalNetWeight)} кг).</p>}
       <div className="mc-general-parameters">
-        <NumberField label="Вес упаковки от нетто" value={draft.packagingWeightPercent} onChange={value => setDraft(current => ({ ...current, packagingWeightPercent: value }))} unit="%" help="Для всех товаров. Брутто = нетто + вес упаковки." />
+        <label className="mc-field"><span>Вес брутто</span>
+          <select value={draft.grossWeightMode ?? "percent"} onChange={event => setDraft(current => ({ ...current, grossWeightMode: event.target.value }))}>
+            <option value="percent">Рассчитать через процент упаковки</option>
+            <option value="kg">Общий вес партии известен, кг</option>
+          </select>
+        </label>
+        {draft.grossWeightMode === "kg"
+          ? <NumberField label="Общий вес брутто всей поставки" value={draft.totalGrossWeightKg} onChange={value => setDraft(current => ({ ...current, totalGrossWeightKg: value }))} unit="кг" help="Включая упаковку, для всех товаров вместе." />
+          : <NumberField label="Вес упаковки от нетто" value={draft.packagingWeightPercent} onChange={value => setDraft(current => ({ ...current, packagingWeightPercent: value }))} unit="%" help="Для всех товаров. Брутто = нетто + вес упаковки." />}
+        <BatchOutput label="Общий вес брутто" value={volumeFormat.format(batchGrossWeight(draft)) + " кг"} />
+
       </div>
 
       {draft.products.map(product => {
@@ -389,7 +404,7 @@ export default function MarketCalculator({ shipment } = {}) {
             <div className="mc-field-grid mc-batch-totals" aria-label="Параметры партии">
               <BatchOutput label="Объём партии" value={volume > 0 ? volumeFormat.format(volume) + " м³" : "—"} />
               <BatchOutput label="Вес нетто партии" value={netWeight > 0 ? volumeFormat.format(netWeight) + " кг" : "—"} />
-              <BatchOutput label="Вес брутто партии" value={netWeight > 0 ? volumeFormat.format(grossWeightWithPackaging(netWeight, draft.packagingWeightPercent)) + " кг" : "—"} />
+              <BatchOutput label="Вес брутто партии" value={netWeight > 0 ? volumeFormat.format((batchGrossWeight(draft) * netWeight / totalNetWeight)) + " кг" : "—"} />
               <BatchOutput label="Стоимость товара в юанях" value={volumeFormat.format(goodsYuan) + " ¥"} />
               {route && <BatchOutput label="Стоимость товара в рублях в Китае" value={money(goodsYuan * n(yuanRate))} />}
             </div>
@@ -467,7 +482,7 @@ export default function MarketCalculator({ shipment } = {}) {
       {calculated.warnings.length > 0 && <div className="mc-alert mc-alert-warning"><AlertCircle size={17} /><div>{calculated.warnings.map((warning, index) => <div key={index}>{warning}</div>)}</div></div>}
 
       {result && !shipment && <div className="mc-header-actions mt-4">
-        <button type="button" className="mc-button mc-button-primary" disabled={saving || formingShipment} onClick={formShipment}>
+        <button type="button" className="mc-button mc-button-primary" disabled={saving || formingShipment || !validGrossWeight} onClick={formShipment}>
           <Package size={16} /> {formingShipment ? "Формируем…" : "Сформировать поставку"}
         </button>
       </div>}

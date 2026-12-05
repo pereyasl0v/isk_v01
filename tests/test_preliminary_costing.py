@@ -67,6 +67,19 @@ def sample_draft():
 
 
 class PreliminaryCostCalculationTests(unittest.TestCase):
+    def test_known_gross_weight_roundtrip_and_validation(self):
+        draft = sample_draft()
+        draft.update(selectedRoute="route2", packagingWeightPercent=10,
+                     grossWeightMode="kg", totalGrossWeightKg=400)
+        clean = clean_preliminary_cost(draft)
+        result = calculate_preliminary_cost(clean)
+        self.assertEqual(clean["grossWeightMode"], "kg")
+        self.assertEqual(result["summary"]["route2"]["grossWeightKg"], 400)
+        self.assertAlmostEqual(sum(p["route2"]["allocatedGrossWeightKg"] for p in result["products"]), 400)
+        draft["totalGrossWeightKg"] = 1
+        with self.assertRaises(ValueError):
+            clean_preliminary_cost(draft)
+
     def test_selected_route_uses_separate_rates_and_ignores_other_route(self):
         draft = sample_draft()
         draft.update(selectedRoute="route2", yuanToRubRate=99)

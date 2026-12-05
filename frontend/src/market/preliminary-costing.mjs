@@ -54,6 +54,8 @@ export const createProduct = () => ({
 export const DEFAULT_PACKAGING_WEIGHT_PERCENT = 10;
 
 export const createDraft = () => ({
+  grossWeightMode: "percent",
+  totalGrossWeightKg: 0,
   packagingWeightPercent: DEFAULT_PACKAGING_WEIGHT_PERCENT,
   selectedRoute: "",
   products: [createProduct()],
@@ -86,6 +88,13 @@ export function rostovFreightRateRubPerM3(route) {
     return volume > 0 ? n(route.containerCostUsd) * n(rate) / volume : 0;
   }
   return n(route.freightRateRubPerM3) * (n(rate) / DEFAULT_ROSTOV_USD_RATE);
+}
+
+export function batchGrossWeight(draft) {
+  const net = (draft.products || []).reduce((sum, product) => sum + batchNetWeightKg(product), 0);
+  return draft.grossWeightMode === "kg"
+    ? Math.max(net, n(draft.totalGrossWeightKg))
+    : grossWeightWithPackaging(net, draft.packagingWeightPercent ?? DEFAULT_PACKAGING_WEIGHT_PERCENT);
 }
 
 export function grossWeightWithPackaging(netWeight, packagingWeightPercent) {
@@ -173,7 +182,7 @@ export function calculatePreliminaryCost(draft) {
   const calculateSouthGates = () => {
     const netWeights = products.map(product => product.netWeightKg);
     const totalNetWeight = netWeights.reduce((sum, value) => sum + value, 0);
-    let grossWeight = packagingPercent == null
+    let grossWeight = draft.grossWeightMode === "kg" ? n(draft.totalGrossWeightKg) : packagingPercent == null
       ? n(route2.grossWeightKg) || totalNetWeight
       : grossWeightWithPackaging(totalNetWeight, packagingPercent);
     if (grossWeight < totalNetWeight) {
