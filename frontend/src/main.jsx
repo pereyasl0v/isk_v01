@@ -1,3 +1,4 @@
+import OverviewGreeting from './OverviewGreeting';
 import AccountSwitcher from './AccountSwitcher';
 import StockInventoryLayout from './StockInventoryLayout';
 import ScrollTable from "./ScrollTable";
@@ -936,6 +937,7 @@ function App(){
     </div>
    </header>
    <div className="workspace">
+    {((ozonId&&location.pathname==="/")||(wbId&&location.pathname==="/wb/overview"))&&<OverviewGreeting userId={me.user.id||me.user.username}/>}
     {error&&<div role="alert"><Notice>{error}<button className="ml-3" onClick={()=>setError('')}>Закрыть</button></Notice></div>}
     {state?.job.running&&state.job.kind!=='sales'&&(
       isOzonRetryWaiting(state.job)
