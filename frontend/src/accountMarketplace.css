@@ -98,10 +98,15 @@ button.marketplace-remove-key:hover:not(:disabled){background:#fbefed;border-col
 .account-switcher-caption{display:block;padding:7px 9px;color:#62776b;font-size:12px}
 .account-switcher-list{display:grid;gap:4px;max-height:300px;max-height:min(300px,50dvh);overflow-y:auto}
 .account-switcher-option{display:flex;width:100%;justify-content:space-between;align-items:center;gap:10px;padding:11px 9px;border:0;text-align:left;background:transparent;white-space:normal}
-.account-switcher-option span{min-width:0;overflow-wrap:anywhere}
+.account-switcher-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .account-switcher-option svg{flex-shrink:0}
 .account-switcher-option:hover,.account-switcher-option.selected{background:#edf6f0;color:#205a42}
 .account-switcher-manage{display:block;margin-top:8px;padding:11px 9px;border-top:1px solid #e6ece8;color:#205a42}
 .account-switcher-popover p{margin:8px 9px;font-size:12px;overflow-wrap:anywhere}
 .account-switcher-popover [role=alert]{color:#a13e38}
 @media(max-width:760px){.app-header .header-actions{min-width:0}.app-header .account-switcher{max-width:calc(100vw - 145px)}.app-header .account-switcher>.account{max-width:100%;min-height:44px}.account-switcher-popover{position:fixed;top:auto;right:12px;margin-top:8px;width:340px}}
+
+.account-switcher .marketplace-symbol{width:26px;height:26px;min-width:26px;border-radius:7px;font-size:13px;letter-spacing:-.7px}
+.account-switcher .marketplace-symbol-text{overflow:visible}
+.account-switcher-list{grid-template-columns:minmax(0,1fr)}
+.account-switcher-option{min-width:0;max-width:100%}

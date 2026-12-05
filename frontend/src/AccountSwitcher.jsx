@@ -11,6 +11,13 @@ const routes = [
 const title = account => (account.marketplace === 'wb' ? 'WB' : 'Ozon') +
  ' · Кабинет ' + (account.sid || account.client_id);
 
+function MarketplaceIcon({account}) {
+ const marketplace = account.marketplace === 'wb' ? 'wb' : 'ozon';
+ return <span className={'marketplace-symbol marketplace-symbol-'+marketplace} aria-hidden="true">
+  <span className="marketplace-symbol-text">{marketplace==='wb'?'wb':'oz'}</span>
+ </span>;
+}
+
 export default function AccountSwitcher({accounts, current, selectAccount}) {
  const [open, setOpen] = useState(false);
  const [busy, setBusy] = useState(false);
@@ -63,9 +70,9 @@ export default function AccountSwitcher({accounts, current, selectAccount}) {
  }
 
  return <div className="account-switcher" ref={root}>
-  <button type="button" className="account" ref={trigger} aria-expanded={open} aria-controls={id}
+  <button type="button" className="account" ref={trigger} title={current ? title(current) : undefined} aria-expanded={open} aria-controls={id}
    onClick={() => {setOpen(value => !value); setError('');}}>
-   <span className={'status-dot '+(!current?'offline':'')} aria-hidden="true"/>
+   {current&&<MarketplaceIcon account={current}/>}
    <span className="account-switcher-current">{current ? title(current) : 'Выбрать магазин'}</span>
    <ChevronDown size={15} aria-hidden="true"/>
   </button>
@@ -74,8 +81,9 @@ export default function AccountSwitcher({accounts, current, selectAccount}) {
    <div className="account-switcher-list" aria-busy={busy}>
     {connected.map(account => <button type="button" key={account.id} disabled={busy}
      className={'account-switcher-option'+(account.id===current?.id?' selected':'')}
-     aria-pressed={account.id===current?.id} onClick={() => choose(account)}>
-     <span>{title(account)}</span>
+     title={title(account)} aria-pressed={account.id===current?.id} onClick={() => choose(account)}>
+     <MarketplaceIcon account={account}/>
+     <span className="account-switcher-name">{title(account)}</span>
      {account.id===current?.id&&<CircleCheck size={17} aria-label="Выбранный магазин"/>}
     </button>)}
    </div>
