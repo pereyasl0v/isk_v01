@@ -340,8 +340,15 @@ export default function MarketCalculator({ shipment } = {}) {
     {notice && <div className="mc-alert mc-alert-success" role="status">{notice}</div>}
 
     {shipment && <section className="mc-panel">
-      <div className="mc-route-select">
+      <div className="mc-shipment-fields">
         <TextField label="Название поставки" value={shipmentName} onChange={setShipmentName} maxLength={160} />
+        <label className="mc-field"><span>Дата отправки из Китая</span>
+          <input type="date" value={draft.departureDate || ""} onChange={event => setDraft(current => ({ ...current, departureDate: event.target.value }))} />
+        </label>
+        {route === "route2" && <label className="mc-field"><span>Дата прибытия на Южные ворота</span>
+          <input type="date" min={draft.departureDate || undefined} value={draft.southGatesArrivalDate || ""}
+            onChange={event => setDraft(current => ({ ...current, southGatesArrivalDate: event.target.value }))} />
+        </label>}
       </div>
     </section>}
 

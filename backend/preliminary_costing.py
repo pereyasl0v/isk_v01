@@ -1,6 +1,7 @@
 """Pre-purchase landed-cost scenarios based on the user's two China shipping workbooks."""
 from __future__ import annotations
 
+from datetime import date
 import math
 import uuid
 from typing import Any
@@ -148,6 +149,23 @@ def clean_preliminary_cost(raw: Any) -> dict:
             net = sum(p["quantity"] * p["unitNetWeightG"] / 1000 if p["unitNetWeightG"] > 0 else p["netWeightKg"] for p in products)
             if result["totalGrossWeightKg"] <= 0 or result["totalGrossWeightKg"] < net:
                 raise ValueError("Укажите общий вес брутто больше нуля и не меньше суммарного нетто.")
+    for key, label in (("departureDate", "Дата отправки из Китая"),
+                       ("southGatesArrivalDate", "Дата прибытия на Южные ворота")):
+        value = raw.get(key)
+        if value in (None, ""):
+            continue
+        if not isinstance(value, str):
+            raise ValueError(f"{label}: укажите дату.")
+        try:
+            parsed = date.fromisoformat(value)
+        except ValueError:
+            raise ValueError(f"{label}: некорректная дата.") from None
+        if value != parsed.isoformat():
+            raise ValueError(f"{label}: некорректная дата.")
+        result[key] = value
+    if (result.get("departureDate") and result.get("southGatesArrivalDate")
+            and result["southGatesArrivalDate"] < result["departureDate"]):
+        raise ValueError("Дата прибытия не может быть раньше даты отправки из Китая.")
     if "selectedRoute" in raw:
         route = raw["selectedRoute"]
         if route not in ("route1", "route2"):

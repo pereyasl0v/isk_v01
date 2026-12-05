@@ -67,6 +67,21 @@ def sample_draft():
 
 
 class PreliminaryCostCalculationTests(unittest.TestCase):
+    def test_shipment_dates_are_optional_and_validated(self):
+        draft = sample_draft()
+        draft.update(departureDate="2026-11-20", southGatesArrivalDate="2026-12-05")
+        self.assertEqual(clean_preliminary_cost(draft)["departureDate"], "2026-11-20")
+        for value in ("2026-02-30", "20261205", "invalid", 123):
+            draft["southGatesArrivalDate"] = value
+            with self.assertRaises(ValueError):
+                clean_preliminary_cost(draft)
+        draft["southGatesArrivalDate"] = "2026-11-19"
+        with self.assertRaises(ValueError):
+            clean_preliminary_cost(draft)
+        draft["departureDate"] = ""
+        draft["southGatesArrivalDate"] = ""
+        self.assertNotIn("departureDate", clean_preliminary_cost(draft))
+
     def test_known_gross_weight_roundtrip_and_validation(self):
         draft = sample_draft()
         draft.update(selectedRoute="route2", packagingWeightPercent=10,
@@ -276,6 +291,7 @@ class PreliminaryCostArchiveApiTests(unittest.TestCase):
         original = self.client.get(calculation_url).json()
         draft["selectedRoute"] = "route2"
         draft["products"][0]["quantity"] = 10
+        draft.update(departureDate="2026-11-20", southGatesArrivalDate="2026-12-05")
         body = {"name": "Изменённая поставка", "data": draft}
         self.assertEqual(self.other.put(shipment_url, headers=HEAD, json=body).status_code, 404)
         self.assertEqual(self.other.delete(shipment_url, headers=HEAD).status_code, 404)
@@ -283,8 +299,15 @@ class PreliminaryCostArchiveApiTests(unittest.TestCase):
         updated = self.client.get(shipment_url).json()
         self.assertEqual(updated["data"]["products"][0]["quantity"], 10)
         self.assertEqual(list(updated["calculated"]["summary"]), ["route2"])
+        self.assertEqual(updated["data"]["departureDate"], "2026-11-20")
         item, = self.client.get(endpoint).json()["items"]
         self.assertEqual((item["name"], item["route"], item["quantity"]), (body["name"], "route2", 2110))
+        self.assertEqual(item["departureDate"], "2026-11-20")
+        self.assertEqual(item["southGatesArrivalDate"], "2026-12-05")
+        draft["departureDate"] = ""
+        draft["southGatesArrivalDate"] = ""
+        self.assertEqual(self.client.put(shipment_url, headers=HEAD, json=body).status_code, 200)
+        self.assertIsNone(self.client.get(endpoint).json()["items"][0]["departureDate"])
         self.assertEqual(self.client.delete(shipment_url, headers=HEAD).status_code, 200)
         self.assertEqual(self.client.get(shipment_url).status_code, 404)
         self.assertEqual(self.client.get(calculation_url).json(), original)

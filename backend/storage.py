@@ -623,7 +623,9 @@ class Store:
             summary=snapshot["calculated"]["summary"][route]
             items.append({"id":shipment_id,"name":name,"created_at":created_at,
                           "route":route,"quantity":summary["totalQuantity"],"total":summary["totalRub"],
-                          "documents_count":documents_count})
+                          "documents_count":documents_count,
+                          "departureDate":snapshot["data"].get("departureDate"),
+                          "southGatesArrivalDate":snapshot["data"].get("southGatesArrivalDate")})
         return items
 
     def update_purchase_shipment(self,user_id,shipment_id,name,data,calculated):

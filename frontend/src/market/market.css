@@ -304,3 +304,12 @@
 }
 
 .shipments-page .shipment-document-count{display:inline-flex;align-items:center;gap:6px;margin-top:8px;color:#617568;font-size:12px}
+
+.mc .mc-shipment-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.mc .mc-shipment-fields .mc-field{min-width:0}
+.mc .mc-shipment-fields input{min-width:0;width:100%}
+.shipment-travel-dates{display:flex;flex-wrap:wrap;gap:14px 32px;margin:16px 0}
+.shipment-travel-dates>div{display:flex;flex-direction:column;gap:6px;min-width:0}
+.shipment-travel-dates dt{display:flex;align-items:center;gap:7px;color:#62776b;font-size:12px}
+.shipment-travel-dates dd{margin:0;color:#263f31;font-weight:600}
+@media(max-width:760px){.mc .mc-shipment-fields{grid-template-columns:minmax(0,1fr)}.shipment-travel-dates{gap:12px 24px}.shipment-travel-dates>div{flex:1 1 200px}}

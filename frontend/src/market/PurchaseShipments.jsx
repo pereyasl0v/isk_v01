@@ -5,11 +5,6 @@ import { ArrowLeft, ArrowRight, Calculator, CalendarDays, Download, FileText, Pa
 import MarketCalculator, { money, request, routeNames } from "./MarketCalculator";
 
 const basePath = "/purchase-shipments";
-const dateFormat = new Intl.DateTimeFormat("ru-RU", {
-  dateStyle: "medium",
-  timeStyle: "short",
-  timeZone: "Europe/Moscow",
-});
 const units = new Intl.NumberFormat("ru-RU");
 const shipmentPath = id => basePath + "/" + encodeURIComponent(id);
 const sizeText = bytes => bytes >= 1024 * 1024
@@ -18,6 +13,17 @@ const sizeText = bytes => bytes >= 1024 * 1024
 const documentDate = value => value
   ? new Date(value).toLocaleDateString("ru-RU", { timeZone: "Europe/Moscow" })
   : "—";
+
+function ShipmentDates({data, route}) {
+ const dates = [["Дата отправки из Китая", data.departureDate]];
+ if (route === "route2") dates.push(["Дата прибытия на Южные ворота", data.southGatesArrivalDate]);
+ return <dl className="shipment-travel-dates">
+  {dates.map(([label, value]) => <div key={label}>
+   <dt><CalendarDays size={15} aria-hidden="true"/>{label}</dt>
+   <dd>{value ? <time dateTime={value}>{value.split("-").reverse().join(".")}</time> : "Не указана"}</dd>
+  </div>)}
+ </dl>;
+}
 
 async function documentResponse(response) {
   const data = await response.json().catch(() => ({}));
@@ -233,7 +239,7 @@ export default function PurchaseShipments({ editing = false }) {
           <div><dt>Количество</dt><dd>{units.format(item.quantity)} шт.</dd></div>
           <div><dt>Стоимость партии</dt><dd>{money(item.total)}</dd></div>
         </dl>
-        <time className="shipment-date" dateTime={item.created_at}><CalendarDays size={15} />{dateFormat.format(new Date(item.created_at))}</time>
+        <ShipmentDates data={item} route={item.route}/>
         <span className="shipment-document-count"><Paperclip size={14} /> {item.documents_count || 0} документов</span>
         <div className="shipment-card-footer">
           <Link className="shipment-open" to={shipmentPath(item.id)}>Открыть <ArrowRight size={15} /></Link>
@@ -246,7 +252,7 @@ export default function PurchaseShipments({ editing = false }) {
         <div className="shipment-detail-summary">
           <div>
             <span className="shipment-date"><Truck size={16} />{routeNames[route]}</span>
-            <time className="shipment-date" dateTime={shipment.created_at}><CalendarDays size={15} />{dateFormat.format(new Date(shipment.created_at))}</time>
+            <ShipmentDates data={shipment.data} route={route}/>
           </div>
           <dl className="shipment-stats">
             <div><dt>Количество</dt><dd>{units.format(total.totalQuantity)} шт.</dd></div>
