@@ -531,6 +531,29 @@ class Store:
             for row in rows
         ]
 
+    def preliminary_product_names(self,user_id):
+        with self.db() as c:
+            rows=c.execute(
+                """SELECT payload FROM (
+                       SELECT payload,updated_at AS observed_at FROM preliminary_cost_calculations WHERE user_id=?
+                       UNION ALL
+                       SELECT payload,created_at AS observed_at FROM purchase_shipments WHERE user_id=?
+                   ) ORDER BY observed_at DESC""",
+                (str(user_id),str(user_id)),
+            ).fetchall()
+        names=[]
+        seen=set()
+        for (payload,) in rows:
+            data=self._decode_payload(payload)
+            products=(data.get("data") or data).get("products") or []
+            for product in products:
+                name=str(product.get("name") or "").strip()
+                normalized=" ".join(name.casefold().split())
+                if name and normalized not in seen:
+                    names.append(name)
+                    seen.add(normalized)
+        return names
+
     def get_preliminary_cost(self,user_id,record_id):
         with self.db() as c:
             row=c.execute(

@@ -1,3 +1,4 @@
+import ProductNameInput from "./ProductNameInput";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
@@ -102,6 +103,9 @@ function Breakdown({ product, route, showProductTotals }) {
 
 export default function MarketCalculator({ shipment } = {}) {
   const [draft, setDraft] = useState(() => shipment?.data ?? createDraft());
+  const [productNames, setProductNames] = useState([]);
+  const [productNamesError, setProductNamesError] = useState("");
+  const [namesRetry, setNamesRetry] = useState(0);
   const [shipmentName, setShipmentName] = useState(shipment?.name ?? "");
   const shipmentPath = shipment ? "/purchase-shipments/" + encodeURIComponent(shipment.id) : null;
   const [recordId, setRecordId] = useState(null);
@@ -119,6 +123,15 @@ export default function MarketCalculator({ shipment } = {}) {
   const [loadingId, setLoadingId] = useState(null);
   const [collapsedProductIds, setCollapsedProductIds] = useState(() => new Set((shipment?.data?.products ?? []).map(product => product.id)));
   const shipmentProductIds = shipment?.data?.products?.map(product => product.id).join("|") ?? "";
+
+  useEffect(() => {
+    let active = true;
+    request("/preliminary-costs/product-names").then(
+      result => { if (active) { setProductNames(result.names || []); setProductNamesError(""); } },
+      () => { if (active) setProductNamesError("Не удалось загрузить подсказки названий."); },
+    );
+    return () => { active = false; };
+  }, [namesRetry]);
 
   useEffect(() => {
     setCollapsedProductIds(new Set((shipment?.data?.products ?? []).map(product => product.id)));
@@ -144,6 +157,12 @@ export default function MarketCalculator({ shipment } = {}) {
     }));
     setNotice("");
     setError("");
+  };
+
+  const updateChinaDelivery = (id, mode) => {
+    setDraft(current => ({ ...current, products: current.products.map(product => product.id === id
+      ? { ...product, chinaDeliveryIncluded: mode === "included", deliveryToGuangzhouEnabled: mode === "separate" }
+      : product) }));
   };
 
   const updateRoute = (route, key, value) => {
@@ -216,6 +235,7 @@ export default function MarketCalculator({ shipment } = {}) {
         ? await request("/preliminary-costs/" + encodeURIComponent(recordId), "PUT", body)
         : await request("/preliminary-costs", "POST", body);
       setRecordId(result.id);
+      setNamesRetry(value => value + 1);
       setNotice(recordId ? "Изменения сохранены в архиве расчётов." : "Расчёт сохранён в архиве.");
     } catch (requestError) {
       setError(requestError.message || "Не удалось сохранить расчёт.");
@@ -370,7 +390,7 @@ export default function MarketCalculator({ shipment } = {}) {
 
     <section className="mc-panel">
       <div className="mc-section-heading mc-add-product-sticky">
-        <div><h2>Общие параметры</h2></div>
+        <div><h2>Товары и параметры поставки</h2></div>
         <button type="button" className="mc-button mc-button-light" onClick={addProduct}><Plus size={16} /> Добавить товар</button>
       </div>
       {!validGrossWeight && <p className="mc-alert mc-alert-error" role="alert">Укажите общий вес брутто больше нуля и не меньше суммарного нетто ({volumeFormat.format(totalNetWeight)} кг).</p>}
@@ -388,10 +408,14 @@ export default function MarketCalculator({ shipment } = {}) {
 
       </div>
 
+      {productNamesError && <p className="mc-name-load-error" role="status">{productNamesError}
+        <button type="button" className="mc-button mc-button-light" onClick={() => setNamesRetry(value => value + 1)}>Повторить</button>
+      </p>}
       {draft.products.map(product => {
         const volume = batchVolumeM3(product);
         const netWeight = batchNetWeightKg(product);
         const deliveryToGuangzhouEnabled = product.deliveryToGuangzhouEnabled ?? (n(product.deliveryToGuangzhouYuan) > 0);
+        const deliveryMode = product.chinaDeliveryIncluded ? "included" : deliveryToGuangzhouEnabled ? "separate" : "none";
         const goodsYuan = purchaseBaseYuan(product) + chinaDeliveryYuan(product, route || "route1");
         const volumeMode = product.volumeMode ?? ([product.lengthCm, product.widthCm, product.heightCm].some(n) ? "dimensions" : n(product.volumeM3) > 0 ? "manual" : "dimensions");
         const expanded = !collapsedProductIds.has(product.id);
@@ -409,51 +433,76 @@ export default function MarketCalculator({ shipment } = {}) {
             <button type="button" className="mc-remove-button" onClick={() => removeProduct(product.id)} title="Удалить товар" aria-label="Удалить товар"><Trash2 size={16} /></button>
           </div>
           {expanded && <div className="mc-product-edit" id={fieldsId}>
-            <div className="mc-product-fields">
-              <TextField label="Наименование товара" value={product.name} onChange={value => updateProduct(product.id, "name", value)} placeholder="Например, Щипцы СВП" maxLength={300} />
-              <TextField label="Артикул / код" value={product.article} onChange={value => updateProduct(product.id, "article", value)} placeholder="Необязательно" maxLength={80} />
-              <NumberField label="Количество" value={product.quantity} onChange={value => updateProduct(product.id, "quantity", value)} unit="шт." step="1" min="1" />
-              <label className="mc-field"><span>Стоимость закупки</span>
-                <select value={product.priceMode || "unit"} onChange={event => updateProduct(product.id, "priceMode", event.target.value)}>
-                  <option value="unit">Цена за единицу</option><option value="batch">Стоимость всей партии</option>
-                </select>
-              </label>
-              {product.priceMode === "batch"
-                ? <NumberField label="Стоимость всей партии" value={product.batchPriceYuan} onChange={value => updateProduct(product.id, "batchPriceYuan", value)} unit="¥" />
-                : <NumberField label="Цена за 1 штуку" value={product.unitPriceYuan} onChange={value => updateProduct(product.id, "unitPriceYuan", value)} unit="¥" />}
-              <label className="mc-checkbox-field">
-                <input type="checkbox" checked={Boolean(product.chinaDeliveryIncluded)} onChange={event => updateProduct(product.id, "chinaDeliveryIncluded", event.target.checked)} />
-                <span>Доставка по Китаю уже включена в стоимость</span>
-              </label>
-              {!product.chinaDeliveryIncluded && <>
-                <label className="mc-checkbox-field">
-                  <input type="checkbox" checked={deliveryToGuangzhouEnabled} onChange={event => updateProduct(product.id, "deliveryToGuangzhouEnabled", event.target.checked)} />
-                  <span>Добавить доставку по Китаю</span>
-                </label>
-                {deliveryToGuangzhouEnabled && <NumberField label="Цена за доставку в юанях" value={product.deliveryToGuangzhouYuan} onChange={value => updateProduct(product.id, "deliveryToGuangzhouYuan", value)} unit="¥" help="За все коробки этого товара; прибавляется к закупке один раз." />}
-                {n(product.deliveryToSashaYuan) > 0 && <NumberField label="Доставка до Саши из сохранённого расчёта" value={product.deliveryToSashaYuan} onChange={value => updateProduct(product.id, "deliveryToSashaYuan", value)} unit="¥" help="Учитывается для маршрута через Ростов." />}
-              </>}
-              <NumberField label="Пошлина товара" value={product.dutyPercent} onChange={value => updateProduct(product.id, "dutyPercent", value)} unit="%" max={100} help="Для маршрута через Ростов; применяется к товару и облагаемой части его доставки." />
-              <label className="mc-field"><span>Способ расчёта объёма</span>
-                <select value={volumeMode} onChange={event => updateProduct(product.id, "volumeMode", event.target.value)}>
-                  <option value="dimensions">По размерам одной штуки</option><option value="manual">Общий объём коробок известен</option>
-                </select>
-              </label>
-              {volumeMode === "manual"
-                ? <NumberField label="Общий объём коробок этого товара" value={product.volumeM3} onChange={value => updateProduct(product.id, "volumeM3", value)} unit="м³" step="any" help="Объём с упаковкой за всю партию этого товара." />
-                : <>
-                  <NumberField label="Длина одной штуки" value={product.lengthCm || ""} onChange={value => updateProduct(product.id, "lengthCm", value)} unit="см" />
-                  <NumberField label="Ширина одной штуки" value={product.widthCm || ""} onChange={value => updateProduct(product.id, "widthCm", value)} unit="см" />
-                  <NumberField label="Высота одной штуки" value={product.heightCm || ""} onChange={value => updateProduct(product.id, "heightCm", value)} unit="см" />
-                </>}
-              <NumberField label="Вес нетто одной штуки" value={product.unitNetWeightG} onChange={value => updateProduct(product.id, "unitNetWeightG", value)} unit="г" help="Для расчёта маршрута через Южные ворота" />
-            </div>
-            <div className="mc-field-grid mc-batch-totals" aria-label="Параметры партии">
-              <BatchOutput label="Объём партии" value={volume > 0 ? volumeFormat.format(volume) + " м³" : "—"} />
-              <BatchOutput label="Вес нетто партии" value={netWeight > 0 ? volumeFormat.format(netWeight) + " кг" : "—"} />
-              {draft.grossWeightMode !== "kg" && <BatchOutput label="Вес брутто партии" value={netWeight > 0 ? volumeFormat.format((batchGrossWeight(draft) * netWeight / totalNetWeight)) + " кг" : "—"} />}
-              <BatchOutput label="Стоимость товара в юанях" value={volumeFormat.format(goodsYuan) + " ¥"} />
-              {route && <BatchOutput label="Стоимость товара в рублях в Китае" value={money(goodsYuan * n(yuanRate))} />}
+            <fieldset className="mc-input-section mc-identity-section">
+              <legend>Товар</legend>
+              <div className="mc-product-fields">
+                <ProductNameInput value={product.name} onChange={value => updateProduct(product.id, "name", value)} names={productNames} />
+                <TextField label="Артикул / код" value={product.article} onChange={value => updateProduct(product.id, "article", value)} placeholder="Необязательно" maxLength={80} />
+                <NumberField label="Количество" value={product.quantity} onChange={value => updateProduct(product.id, "quantity", value)} unit="шт." step="1" min="1" />
+              </div>
+            </fieldset>
+            <div className="mc-product-sections">
+              <fieldset className="mc-input-section">
+                <legend>Закупка</legend>
+                <div className="mc-section-fields">
+                  <label className="mc-field"><span>Стоимость закупки</span>
+                    <select value={product.priceMode || "unit"} onChange={event => updateProduct(product.id, "priceMode", event.target.value)}>
+                      <option value="unit">Цена за единицу</option><option value="batch">Стоимость всей партии</option>
+                    </select>
+                  </label>
+                  {product.priceMode === "batch"
+                    ? <NumberField label="Стоимость всей партии" value={product.batchPriceYuan} onChange={value => updateProduct(product.id, "batchPriceYuan", value)} unit="¥" />
+                    : <NumberField label="Цена за 1 штуку" value={product.unitPriceYuan} onChange={value => updateProduct(product.id, "unitPriceYuan", value)} unit="¥" />}
+                  <NumberField label="Пошлина товара" value={product.dutyPercent} onChange={value => updateProduct(product.id, "dutyPercent", value)} unit="%" max={100} help="Применяется для маршрута через Ростов." />
+                </div>
+                <div className="mc-section-totals">
+                  <BatchOutput label="Закупка с доставкой по Китаю" value={volumeFormat.format(goodsYuan) + " ¥"} />
+                  {route && <BatchOutput label="Стоимость в рублях в Китае" value={money(goodsYuan * n(yuanRate))} />}
+                </div>
+              </fieldset>
+              <fieldset className="mc-input-section">
+                <legend>Доставка по Китаю</legend>
+                <div className="mc-section-fields">
+                  <label className="mc-field mc-section-wide"><span>Оплата доставки</span>
+                    <select value={deliveryMode} onChange={event => updateChinaDelivery(product.id, event.target.value)}>
+                      <option value="none">Без дополнительной оплаты</option>
+                      <option value="included">Уже включена в стоимость закупки</option>
+                      <option value="separate">Оплачивается отдельно</option>
+                    </select>
+                  </label>
+                  {deliveryMode === "separate" && <NumberField label="Цена за доставку в юанях" value={product.deliveryToGuangzhouYuan} onChange={value => updateProduct(product.id, "deliveryToGuangzhouYuan", value)} unit="¥" help="За все коробки этого товара." />}
+                  {!product.chinaDeliveryIncluded && n(product.deliveryToSashaYuan) > 0 && <NumberField label="Доставка до Саши из сохранённого расчёта" value={product.deliveryToSashaYuan} onChange={value => updateProduct(product.id, "deliveryToSashaYuan", value)} unit="¥" help="Учитывается для маршрута через Ростов." />}
+                </div>
+                {deliveryMode === "included" && <p className="mc-section-note">Доставка входит в указанную цену закупки.</p>}
+              </fieldset>
+              <fieldset className="mc-input-section">
+                <legend>Габариты и объём</legend>
+                <div className="mc-section-fields">
+                  <label className="mc-field mc-section-wide"><span>Способ расчёта объёма</span>
+                    <select value={volumeMode} onChange={event => updateProduct(product.id, "volumeMode", event.target.value)}>
+                      <option value="dimensions">По размерам одной штуки</option><option value="manual">Общий объём коробок известен</option>
+                    </select>
+                  </label>
+                  {volumeMode === "manual"
+                    ? <NumberField label="Общий объём коробок этого товара" value={product.volumeM3} onChange={value => updateProduct(product.id, "volumeM3", value)} unit="м³" step="any" help="С упаковкой, за всю партию этого товара." />
+                    : <div className="mc-dimension-fields mc-section-wide">
+                      <NumberField label="Длина" value={product.lengthCm || ""} onChange={value => updateProduct(product.id, "lengthCm", value)} unit="см" />
+                      <NumberField label="Ширина" value={product.widthCm || ""} onChange={value => updateProduct(product.id, "widthCm", value)} unit="см" />
+                      <NumberField label="Высота" value={product.heightCm || ""} onChange={value => updateProduct(product.id, "heightCm", value)} unit="см" />
+                    </div>}
+                </div>
+                <div className="mc-section-totals"><BatchOutput label="Объём партии" value={volume > 0 ? volumeFormat.format(volume) + " м³" : "—"} /></div>
+              </fieldset>
+              <fieldset className="mc-input-section">
+                <legend>Вес</legend>
+                <div className="mc-section-fields">
+                  <NumberField label="Вес нетто одной штуки" value={product.unitNetWeightG} onChange={value => updateProduct(product.id, "unitNetWeightG", value)} unit="г" />
+                </div>
+                <div className="mc-section-totals">
+                  <BatchOutput label="Вес нетто партии" value={netWeight > 0 ? volumeFormat.format(netWeight) + " кг" : "—"} />
+                  {draft.grossWeightMode !== "kg" && <BatchOutput label="Вес брутто партии" value={netWeight > 0 ? volumeFormat.format((batchGrossWeight(draft) * netWeight / totalNetWeight)) + " кг" : "—"} />}
+                </div>
+              </fieldset>
             </div>
           </div>}
         </article>;

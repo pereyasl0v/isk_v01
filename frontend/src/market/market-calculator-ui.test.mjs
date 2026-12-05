@@ -65,16 +65,15 @@ test('form typography is comfortably readable without expanding the layout', () 
   assert.match(styles, /@media\(max-width:600px\)\{\s*\.mc \.mc-field input,\.mc \.mc-field select\{font-size:16px\}/);
 });
 
-test('China delivery is entered per product and already-included costs stay explicit', () => {
-  assert.ok(component.includes('className="mc-checkbox-field"'));
-  assert.ok(component.includes('checked={deliveryToGuangzhouEnabled}'));
-  assert.ok(component.includes('updateProduct(product.id, "deliveryToGuangzhouEnabled", event.target.checked)'));
-  assert.ok(component.includes('{deliveryToGuangzhouEnabled && <NumberField label="Цена за доставку в юанях"'));
+test('China delivery uses mutually exclusive payment modes', () => {
+  assert.ok(component.includes('value={deliveryMode}'));
+  assert.ok(component.includes('updateChinaDelivery(product.id, event.target.value)'));
+  for (const mode of ['none','included','separate']) {
+    assert.ok(component.includes('value="'+mode+'"'));
+  }
+  assert.ok(component.includes('{deliveryMode === "separate" && <NumberField label="Цена за доставку в юанях"'));
   assert.ok(component.includes('const goodsYuan = purchaseBaseYuan(product) + chinaDeliveryYuan(product, route || "route1");'));
-  assert.ok(component.includes('label="Стоимость товара в рублях в Китае"'));
-  assert.ok(styles.includes('.mc .mc-checkbox-field{display:flex;align-items:center;align-self:end;'));
 });
-
 
 
 test('mobile add-product action sticks below the safe-area-aware navigation bar', () => {

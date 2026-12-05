@@ -464,6 +464,12 @@ def preliminary_costs_list(request:Request,q:str=''):
     return {'items':store.list_preliminary_costs(auth['user_id'],q[:100])}
 
 
+@app.get('/api/preliminary-costs/product-names')
+def preliminary_product_names(request:Request):
+    auth=authenticated(request)
+    return {"names":store.preliminary_product_names(auth["user_id"])}
+
+
 @app.get('/api/preliminary-costs/{record_id}')
 def preliminary_costs_get(record_id:str,request:Request):
     auth=authenticated(request)
