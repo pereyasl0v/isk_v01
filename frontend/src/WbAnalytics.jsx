@@ -2,9 +2,9 @@ import DateRangeFields from './DateRangeFields';
 import WbSupplyPlan from './WbSupplyPlan';
 import StockInventoryLayout from './StockInventoryLayout';
 import {DigitizationLayout, DigitizationPage, DigitizationPeriodCard, DigitizationSection, Metric} from './DigitizationLayout';
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {Boxes, Calculator, CircleCheck, Package, ReceiptText, RefreshCw, Truck, Warehouse} from 'lucide-react';
-import {getDigitizationPeriod} from './digitization-period.mjs';
+import {WB_ACTIVITY_REFRESH_MS, wbActivityFresh, wbOverviewPeriod} from './wb-overview-period.mjs';
 import {salesSelectionWindow} from './sales-chart-range.mjs';
 
 const format = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 2});
@@ -230,12 +230,14 @@ function WbStocks({stocks, articles, refresh, busy}) {
 
 export default function WbAnalytics({section, accountId, api, Table, Card, SalesChart}) {
  const url = '/wb/accounts/' + accountId + '/analytics';
- const [period, setPeriod] = useState(() => section === 'overview' ? getDigitizationPeriod(14) : initialPeriod(section));
+ const [period, setPeriod] = useState(() => section === 'overview' ? wbOverviewPeriod(14) : initialPeriod(section));
  const [days, setDays] = useState(14);
  const [data, setData] = useState(null);
  const [busy, setBusy] = useState(false);
  const [error, setError] = useState('');
  const running = Boolean(data?.job?.running);
+ const overviewRefresh = useRef(null);
+ const lastAutomaticAttempt = useRef(0);
 
  useEffect(() => {
   let active = true;
@@ -254,11 +256,15 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
   return () => {active=false; clearTimeout(timer);};
  }, [url, busy]);
 
- async function sync(kind, dates=period) {
+ async function sync(kind, dates=period, refreshIfStale=false) {
+  if(section==='overview'&&kind==='activity'&&dates===period){
+   dates=wbOverviewPeriod(days);
+   setPeriod(dates);
+  }
   setBusy(true);
   setError('');
   try {
-   const body = kind === 'stocks' ? {section: kind} : {section: kind, date_from: dates.from, date_to: dates.to};
+   const body = kind === 'stocks' ? {section: kind} : {section: kind, date_from: dates.from, date_to: dates.to, refresh_if_stale:refreshIfStale};
    await api(url + '/sync', body);
   } catch (e) {
    setError(e.message);
@@ -267,12 +273,37 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
   }
  }
 
+ overviewRefresh.current = () => {
+  if(document.hidden||busy||running)return;
+  const now=new Date();
+  const dates=wbOverviewPeriod(days,now);
+  setPeriod(previous=>previous.from===dates.from&&previous.to===dates.to?previous:dates);
+  if(wbActivityFresh(data?.activity,dates,now)||now.getTime()-lastAutomaticAttempt.current<WB_ACTIVITY_REFRESH_MS)return;
+  lastAutomaticAttempt.current=now.getTime();
+  sync('activity',dates,true);
+ };
+ useEffect(()=>{
+  if(section!=='overview'||!data)return;
+  let timer;
+  const check=()=>{
+   overviewRefresh.current();
+   timer=setTimeout(check,WB_ACTIVITY_REFRESH_MS);
+  };
+  const dates=wbOverviewPeriod(days);
+  const age=Date.now()-Date.parse(data.activity?.at);
+  const delay=wbActivityFresh(data.activity,dates)?Math.max(0,WB_ACTIVITY_REFRESH_MS-age):0;
+  timer=setTimeout(check,delay);
+  const visible=()=>{if(!document.hidden)overviewRefresh.current();};
+  document.addEventListener('visibilitychange',visible);
+  return()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',visible);};
+ },[section,Boolean(data),data?.activity?.at,running,days]);
+
  const activeData = data?.activity;
  const lock = busy || running;
  const validPeriod = period.from && period.to && period.from <= period.to;
  const activity = data?.activity;
  function selectOverviewDays(value) {
-  const next = getDigitizationPeriod(value);
+  const next = wbOverviewPeriod(value);
   setDays(value);
   setPeriod(next);
   if (!lock && (!activity || activity.start > next.from || activity.end < next.to)) sync('activity',next);
@@ -309,19 +340,20 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
  if(section==='forecast')return <WbSupplyPlan data={data} period={period} setPeriod={setPeriod}
   busy={lock} error={error||data?.job?.error} refresh={sync}/>;
  return <>
-  <header className="overview-heading marketplace-overview-heading">
+  <div className="overview-heading marketplace-overview-heading">
    <div><h1>Обзор кабинета</h1>
     {section==='overview'&&<p className="muted mt-2">Продажи и остатки Wildberries</p>}
-    <p className="muted">{activeData?.start && `Данные за ${activeData.start} — ${activeData.end}`}
-     {activeData?.at && ` · обновлено ${new Date(activeData.at).toLocaleString('ru-RU')}`}</p>
+    <p className="muted wb-activity-updated">{activeData?.start && `Данные за ${activeData.start} — ${activeData.end}`}
+     {activeData?.at && ` · обновлено ${new Date(activeData.at).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})}`}</p>
+    <p className="muted wb-activity-updated">Сегодня входит в период · автообновление каждые 10 минут</p>
    </div>
    <div className="marketplace-actions">
     {buttons[section].map(([kind,label])=><button key={kind} className="primary" type="button"
      disabled={lock || (kind!=='stocks' && !validPeriod)} onClick={()=>sync(kind)}>{label} <RefreshCw size={16}/></button>)}
    </div>
-  </header>
+  </div>
   {(error || data?.job?.error) && <p className="notice" role="alert">{error || data.job.error}</p>}
-  {lock && <p className="notice" role="status">Загружаем данные WB. Финансовая выгрузка может занять несколько минут.</p>}
+  {lock && <p className="notice" role="status">Обновляем заказы и продажи WB…</p>}
   {section === 'overview' && <WbOverview key={accountId + (activity?.by_item?'items':'all')}
    activity={activity} stocks={data?.stocks} period={period} days={days}
    setDays={selectOverviewDays} busy={lock} Table={Table} Card={Card} SalesChart={SalesChart}/>}

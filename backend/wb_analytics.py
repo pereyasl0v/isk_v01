@@ -1,6 +1,6 @@
 """Read-only WB API synchronization and analytics for seller accounts."""
 from collections import defaultdict
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from threading import Lock
 from time import monotonic, sleep
@@ -13,6 +13,7 @@ ANALYTICS = 'https://seller-analytics-api.wildberries.ru/api/analytics/v1/stocks
 STATISTICS = 'https://statistics-api.wildberries.ru/api/v1/supplier'
 PAGE_SIZE = 100000
 KINDS = ('finance', 'stocks', 'activity')
+ACTIVITY_REFRESH_SECONDS = 600
 
 
 class AnalyticsClient(Wildberries):
@@ -120,6 +121,7 @@ class AnalyticsClient(Wildberries):
     def activity(self, start, end):
         daily = defaultdict(lambda: {'orders': 0, 'sales': 0, 'returns': 0})
         demand = defaultdict(int)
+        demand_by_day = defaultdict(int)
         by_item = defaultdict(lambda: {'orders': 0, 'sales': 0, 'returns': 0})
         articles = {}
         for endpoint, identity in (('orders', 'srid'), ('sales', 'saleID')):
@@ -154,6 +156,7 @@ class AnalyticsClient(Wildberries):
                     model = {'Склад WB': 'FBW', 'Склад продавца': 'FBS'}.get(warehouse_type)
                     if model:
                         demand[(str(row['nmId']), model)] += 1
+                        demand_by_day[(str(row['nmId']), model, day)] += 1
                 elif str(row['saleID']).startswith('R'):
                     daily[day]['returns'] += 1
                     by_item[(item, day)]['returns'] += 1
@@ -165,6 +168,8 @@ class AnalyticsClient(Wildberries):
                 'by_item': [{'nmId': item, 'date': day, **counts}
                             for (item, day), counts in sorted(by_item.items())],
                 'articles': articles,
+                'demand_by_day': [{'nmId': item, 'model': model, 'date': day, 'orders': count}
+                                  for (item, model, day), count in demand_by_day.items()],
                 'demand': [{'nmId': item, 'model': model, 'orders': count}
                            for (item, model), count in demand.items()]}
 
@@ -209,6 +214,42 @@ def summarize_finance(reports, details):
     }
 
 
+def activity_fresh(previous, start, end, now=None):
+    if not previous or previous.get('start', '9999') > str(start) or previous.get('end', '') < str(end):
+        return False
+    try:
+        updated = datetime.fromisoformat(previous['at'].replace('Z', '+00:00'))
+        age = ((now or datetime.now(timezone.utc)) - updated).total_seconds()
+    except (KeyError, TypeError, ValueError):
+        return False
+    return 0 <= age < ACTIVITY_REFRESH_SECONDS
+
+
+def refresh_activity(api, previous, start, end, incremental):
+    recent_start = max(start, today() - timedelta(days=1))
+    historical_days = {
+        str(start + timedelta(days=i)) for i in range(max(0, (recent_start - start).days))
+    }
+    cached_days = {row['date'] for row in (previous or {}).get('days', [])}
+    if (not incremental or end != today() or not previous or 'demand_by_day' not in previous
+            or not historical_days.issubset(cached_days)):
+        return api.activity(start, end)
+    recent = api.activity(recent_start, end)
+    result = {'articles': {**previous.get('articles', {}), **recent.get('articles', {})}}
+    for field in ('days', 'by_item', 'demand_by_day'):
+        result[field] = sorted(
+            [row for row in previous.get(field, []) if str(start) <= row['date'] < str(recent_start)]
+            + recent.get(field, []),
+            key=lambda row: (row['date'], row.get('nmId', ''), row.get('model', '')),
+        )
+    demand = defaultdict(int)
+    for row in result['demand_by_day']:
+        demand[(row['nmId'], row['model'])] += row['orders']
+    result['demand'] = [{'nmId': item, 'model': model, 'orders': count}
+                        for (item, model), count in sorted(demand.items())]
+    return result
+
+
 class SyncJobs:
     def __init__(self):
         self.lock = Lock()
@@ -225,7 +266,7 @@ class SyncJobs:
         with self.lock:
             return self.status.get(account_id, {'running': False})
 
-    def run(self, store, account_id, token, kind, start, end):
+    def run(self, store, account_id, token, kind, start, end, incremental=False):
         error = None
         try:
             api = AnalyticsClient(token)
@@ -235,6 +276,10 @@ class SyncJobs:
                 known = {**(previous.get('products') or {}), **payload['products']}
                 payload['products'] = {row['nmId']: known[row['nmId']]
                                        for row in payload['rows'] if row['nmId'] in known}
+            elif kind == 'activity':
+                previous = store.latest(f'wb:{account_id}', 'wb_activity')
+                payload = refresh_activity(api, previous, start, end, incremental)
+                payload.update(start=str(start), end=str(end))
             else:
                 payload = getattr(api, kind)(start, end)
                 payload.update(start=str(start), end=str(end))

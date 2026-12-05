@@ -625,6 +625,7 @@ def connected_wb_account(request:Request,account_id:str):
 
 
 class WbAnalyticsSync(BaseModel):
+    refresh_if_stale: bool = False
     section: Literal['finance', 'stocks', 'activity']
     date_from: date | None = None
     date_to: date | None = None
@@ -649,13 +650,19 @@ def sync_wb_analytics(account_id: str, body: WbAnalyticsSync, request: Request,
             raise HTTPException(422,'Выберите период до 90 дней с окончанием не позже сегодня.')
         if body.section == 'activity' and (today-first).days > 90:
             raise HTTPException(422,'Оперативная статистика WB доступна за последние 90 дней.')
+    if body.section == 'activity' and body.refresh_if_stale:
+        previous = store.latest(f'wb:{account_id}', 'wb_activity')
+        if wb_analytics.activity_fresh(previous, first, last):
+            return {'started':False}
     try:
         token = decrypt_wb_token(account['api_token_ciphertext'],ENCRYPTION_KEY)
     except (ValueError,TypeError):
         raise HTTPException(409,'Обновите API-токен кабинета Wildberries.') from None
     if not wb_analytics.jobs.begin(account_id):
+        if body.refresh_if_stale:
+            return {'started':False}
         raise HTTPException(409,'Обновление данных Wildberries уже выполняется.')
-    background.add_task(wb_analytics.jobs.run,store,account_id,token,body.section,first,last)
+    background.add_task(wb_analytics.jobs.run,store,account_id,token,body.section,first,last,body.refresh_if_stale)
     return {'started':True}
 
 
