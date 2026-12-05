@@ -177,8 +177,9 @@ test('overview shares chart range and selected product with shipment history wit
  assert.ok(overview);
  assert.match(overview,/const historyWindow=salesSelectionWindow\(chartWindow,selectedRange\)/);
  assert.match(overview,/<History chartWindow=\{historyWindow\} sku=\{sku\} inv=\{inv\}/);
- assert.match(overview,/value=\{sku\} onChange=\{e=>\{setSku\(e.target.value\);setHovered\(null\)\}\}/);
- assert.match(overview,/Сбросить интервал/);
+ assert.match(overview,/value=\{sku\} onChange=\{e=>\{setSku\(e.target.value\);setHovered\(null\);setSelectedRange\(null\)\}\}/);
+ assert.match(overview,/document.addEventListener\('pointerdown',clearOutside\)/);
+ assert.doesNotMatch(overview,/Сбросить интервал/);
  assert.doesNotMatch(overview,/sales-chart-source-note|За закрытые дни:/);
  assert.ok(history);
  assert.match(history,/postingsForSalesSelection\(hist\?\.postings\|\|\[\],chartWindow,sku,inv\?\.products\|\|\[\]\)/);
