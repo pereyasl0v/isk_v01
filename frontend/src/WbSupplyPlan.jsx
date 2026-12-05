@@ -1,3 +1,5 @@
+import DateRangeFields from './DateRangeFields';
+import {ForecastBreakdown, ForecastControls} from './ForecastLayout';
 import {useState} from 'react';
 import {RefreshCw} from 'lucide-react';
 import ForecastProductCard from './ForecastProductCard';
@@ -45,26 +47,10 @@ export default function WbSupplyPlan({data, period, setPeriod, busy, error, refr
  const validPeriod = period.from && period.to && period.from<=period.to;
 
  return <section className="panel replenishment-panel" aria-busy={busy}>
-  <div className="forecast-header">
-   <h3>Планирование поставок</h3>
-   {busy&&<span className="forecast-loading-indicator" role="status"><span className="modern-loader-ring" aria-hidden="true"/>Обновляем данные WB…</span>}
-   <div className="forecast-period">
-    <span className="forecast-period-label">Запас после поставки</span>
-    <div className="forecast-windows" role="group" aria-label="Запас после поставки">
-     {[30,60,90].map(days=><button type="button" key={days} aria-pressed={horizon===days}
-      className={horizon===days?'selected':''} onClick={()=>setHorizon(days)}>{days} дней</button>)}
-    </div>
-   </div>
-  </div>
-  <div className="forecast-controls">
-   <div className="forecast-levels" role="group" aria-label="Модель продаж">
-    {[['all','Все модели'],['FBW','Склады WB'],['FBS','Склады продавца']].map(([value,label])=>
-     <button type="button" key={value} aria-pressed={mode===value}
-      className={mode===value?'active':''} onClick={()=>setMode(value)}><strong>{label}</strong></button>)}
-   </div>
-   <label className="search forecast-search"><input aria-label="Поиск товара" placeholder="Название или артикул"
-    value={query} onChange={event=>setQuery(event.target.value)}/></label>
-  </div>
+  <ForecastControls title="Планирование поставок" busyText={busy&&'Обновляем данные WB…'}
+   horizon={horizon} setHorizon={setHorizon} horizonLabel="Запас после поставки"
+   mode={mode} setMode={setMode} modes={[['all','Все модели'],['FBW','Склады WB'],['FBS','Склады продавца']]}
+   modeLabel="Модель продаж" query={query} setQuery={setQuery}/>
   <div className="forecast-planning">
    <div className="forecast-planning-inputs">
     <label className="forecast-target-date"><span>Срок поставки, дней</span><input type="number" min="0" max="365" step="1"
@@ -72,11 +58,12 @@ export default function WbSupplyPlan({data, period, setPeriod, busy, error, refr
     <label className="check"><input type="checkbox" checked={only}
      onChange={event=>setOnly(event.target.checked)}/> Только к пополнению</label>
    </div>
-   <div className="flex flex-wrap gap-2 items-center">
-    <input type="date" aria-label="Начало истории заказов" value={period.from} onChange={event=>setPeriod({...period,from:event.target.value})}/>
-    <input type="date" aria-label="Конец истории заказов" value={period.to} onChange={event=>setPeriod({...period,to:event.target.value})}/>
-    <button type="button" disabled={busy||!validPeriod} onClick={()=>refresh('activity')}>Обновить заказы <RefreshCw size={15}/></button>
-    <button type="button" disabled={busy} onClick={()=>refresh('stocks')}>Обновить остатки <RefreshCw size={15}/></button>
+   <div className="date-range-actions">
+    <DateRangeFields period={period} setPeriod={setPeriod} fromLabel="Заказы с" toLabel="Заказы по"/>
+    <div className="marketplace-actions">
+     <button type="button" disabled={busy||!validPeriod} onClick={()=>refresh('activity')}>Обновить заказы <RefreshCw size={15}/></button>
+     <button type="button" disabled={busy} onClick={()=>refresh('stocks')}>Обновить остатки <RefreshCw size={15}/></button>
+    </div>
    </div>
   </div>
   <p className="muted mb-3">
@@ -90,10 +77,10 @@ export default function WbSupplyPlan({data, period, setPeriod, busy, error, refr
   {forecast.length>0&&cards.length===0&&<div className="empty"><h3>Товары не найдены</h3><p>Проверьте поиск и фильтры.</p></div>}
   {cards.map(group=><ForecastProductCard key={group.article} name={group.name} article={group.article} metrics={<>
    <div className="forecast-product-total">
-    {group.stock!==null&&<><strong>{number(group.stock)} <small>ед.</small></strong><span>Доступный остаток</span></>}
+    <strong>{group.stock===null?'—':<>{number(group.stock)} <small>ед.</small></>}</strong><span>Доступный остаток</span>
    </div>
    <div className="forecast-product-rate">
-    {group.rate!==null&&<><strong>{rateNumber(group.rate)} ед./день</strong><span>Темп заказов</span></>}
+    <strong>{group.rate===null?'—':rateNumber(group.rate)+' ед./день'}</strong><span>Темп заказов</span>
    </div>
    <div className="forecast-product-secondary">{group.urgent&&<strong className="coverage danger">Запас закончится до поставки</strong>}</div>
    <div className="forecast-product-plan">
@@ -101,19 +88,17 @@ export default function WbSupplyPlan({data, period, setPeriod, busy, error, refr
     {group.missing&&<small>{group.total===null?'Расчёт недоступен':'Частичный расчёт'}</small>}
    </div>
   </>}>
-   <div className="warehouse-grid">
-    <div className="warehouse-grid-head"><span>Модель продаж</span><span>Остаток</span><span>Скорость расхода</span><span>Хватит на</span><span>К пополнению</span></div>
-    {group.rows.map(row=><div className="warehouse-grid-row" key={row.model}>
-     <div className="warehouse-place"><strong>{models[row.model]}</strong></div>
-     <div className="warehouse-stock">{row.stock!==null&&<strong>{number(row.stock)} <small>ед.</small></strong>}</div>
-     <div className="warehouse-rate">{row.rate!==null&&<strong>{rateNumber(row.rate)} ед./день</strong>}</div>
-     <div className="warehouse-cover">
-      {row.daysLeft!==null&&<span className={row.runsOutBeforeDelivery?'coverage danger':'coverage'}>{number(row.daysLeft)} дн.</span>}
-      {row.stock===null?<small>Нет данных об остатке</small>:row.orders===0&&<small>Нет заказов</small>}
-     </div>
-     <div className="warehouse-replenishment">{row.required!==null&&<strong>{number(row.required)} <small>ед.</small></strong>}</div>
-    </div>)}
-   </div>
+   <ForecastBreakdown headers={['Модель продаж','Остаток','Скорость расхода','Хватит на','К пополнению']}
+    rows={group.rows.map(row=>({
+     key:row.model,
+     name:models[row.model],
+     stock:<strong>{row.stock===null?'—':<>{number(row.stock)} <small>ед.</small></>}</strong>,
+     rate:<strong>{row.rate===null?'—':rateNumber(row.rate)+' ед./день'}</strong>,
+     coverage:row.daysLeft!==null
+      ?<span className={row.runsOutBeforeDelivery?'coverage danger':'coverage'}>{number(row.daysLeft)} дн.</span>
+      :<small>{row.stock===null?'Нет данных об остатке':row.orders===0?'Нет заказов':'—'}</small>,
+     replenishment:<strong>{row.required===null?'—':<>{number(row.required)} <small>ед.</small></>}</strong>,
+    }))}/>
   </ForecastProductCard>)}
  </section>;
 }
