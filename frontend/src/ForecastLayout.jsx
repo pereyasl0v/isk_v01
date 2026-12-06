@@ -1,3 +1,5 @@
+import {ArrowDown, ArrowUp, ArrowUpDown} from 'lucide-react';
+
 export function ForecastControls({
  title, busyText, horizon, setHorizon, horizonLabel, mode, setMode, modes, modeLabel, query, setQuery,
 }) {
@@ -28,14 +30,17 @@ export function ForecastBreakdown({headers, rows, sort, onSort, sortColumns={}})
  const sortButton=(label,index)=>{
   const key=sortColumns[index];
   const active=sort?.key===key;
-  return <button type="button" className={'warehouse-sort-button'+(active?' active':'')}
+  const Icon=active?(sort.direction==='asc'?ArrowUp:ArrowDown):ArrowUpDown;
+  return <span className="warehouse-sort-control">
+   <span className="warehouse-sort-label">{label}</span>
+   <button type="button" className={'warehouse-sort-button'+(active?' active':'')}
    aria-pressed={active} onClick={()=>onSort(key)}
    aria-label={label+(active?(sort.direction==='asc'?' — по возрастанию':' — по убыванию'):' — сортировать')}
    title="Нажмите, чтобы изменить порядок">
-   {label} <span aria-hidden="true">{active?(sort.direction==='asc'?'↑':'↓'):'↕'}</span>
-  </button>;
+   <Icon size={16} aria-hidden="true"/>
+  </button></span>;
  };
- return <div className="warehouse-grid">
+ return <div className={"warehouse-grid"+(onSort?" sortable":"")}>
   {onSort&&<div className="warehouse-mobile-sorting" role="group" aria-label="Сортировка складов">
    {headers.map((label,index)=>sortColumns[index]&&<span key={label}>{sortButton(label,index)}</span>)}
   </div>}

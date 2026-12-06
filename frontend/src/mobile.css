@@ -404,11 +404,18 @@
 @media(max-width:760px){.marketplace-overview-heading{gap:14px}.marketplace-overview-heading>div:first-child{flex-basis:auto}.marketplace-overview-heading>.marketplace-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.marketplace-overview-heading .marketplace-actions>button{min-width:0;padding:10px;font-size:12px}}
 @media(max-width:380px){.marketplace-overview-heading>.marketplace-actions{grid-template-columns:minmax(0,1fr)}}
 
-.warehouse-sort-button{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;padding:6px 0;color:inherit;font:inherit;text-align:left;cursor:pointer}
-.warehouse-sort-button.active{color:#185540;font-weight:700}
-.warehouse-sort-button:focus-visible{outline:2px solid #185540;outline-offset:3px;border-radius:3px}
+.warehouse-sort-control{display:inline-flex;align-items:center;gap:8px;max-width:100%}
+.warehouse-sort-label{font:inherit;color:inherit}
+.warehouse-sort-button{display:inline-flex;align-items:center;justify-content:center;flex:0 0 30px;width:30px;height:30px;padding:0;border:1px solid #cbdcd4;border-radius:8px;background:#fff;color:#557469;box-shadow:0 1px 2px #173c270a;cursor:pointer;transition:background .15s,border-color .15s,color .15s,box-shadow .15s}
+.warehouse-sort-button:hover{background:#edf5f0;border-color:#79a58f;color:#185540}
+.warehouse-sort-button.active{border-color:#185540;background:#185540;color:#fff;box-shadow:0 2px 5px #18554026}
+.warehouse-sort-button.active:hover{background:#104332}
+.warehouse-sort-button:focus-visible{outline:2px solid #185540;outline-offset:3px}
 .warehouse-mobile-sorting{display:none}
+@media(min-width:1021px){
+ .warehouse-grid.sortable .warehouse-grid-head,.warehouse-grid.sortable .warehouse-grid-row{grid-template-columns:minmax(110px,1.35fr) minmax(96px,.6fr) minmax(140px,1fr) minmax(112px,.85fr) minmax(84px,.75fr)}
+}
 @media(max-width:1020px){
- .warehouse-mobile-sorting{display:flex;flex-wrap:wrap;gap:4px 14px;padding:0 0 10px;color:#607267;font-size:12px}
- .warehouse-mobile-sorting .warehouse-sort-button{min-height:40px}
+ .warehouse-mobile-sorting{display:flex;flex-wrap:wrap;gap:10px 18px;padding:0 0 14px;color:#607267;font-size:12px}
+ .warehouse-mobile-sorting .warehouse-sort-button{flex-basis:40px;width:40px;height:40px;border-radius:10px}
 }
