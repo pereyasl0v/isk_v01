@@ -24,9 +24,24 @@ export function ForecastControls({
  </>;
 }
 
-export function ForecastBreakdown({headers, rows}) {
+export function ForecastBreakdown({headers, rows, sort, onSort, sortColumns={}}) {
+ const sortButton=(label,index)=>{
+  const key=sortColumns[index];
+  const active=sort?.key===key;
+  return <button type="button" className={'warehouse-sort-button'+(active?' active':'')}
+   aria-pressed={active} onClick={()=>onSort(key)}
+   aria-label={label+(active?(sort.direction==='asc'?' — по возрастанию':' — по убыванию'):' — сортировать')}
+   title="Нажмите, чтобы изменить порядок">
+   {label} <span aria-hidden="true">{active?(sort.direction==='asc'?'↑':'↓'):'↕'}</span>
+  </button>;
+ };
  return <div className="warehouse-grid">
-  <div className="warehouse-grid-head" aria-hidden="true">{headers.map(label=><span key={label}>{label}</span>)}</div>
+  {onSort&&<div className="warehouse-mobile-sorting" role="group" aria-label="Сортировка складов">
+   {headers.map((label,index)=>sortColumns[index]&&<span key={label}>{sortButton(label,index)}</span>)}
+  </div>}
+  <div className="warehouse-grid-head">{headers.map((label,index)=><span key={label}>
+   {onSort&&sortColumns[index]?sortButton(label,index):label}
+  </span>)}</div>
   {rows.map(({key,name,stock,rate,coverage,replenishment})=><div className="warehouse-grid-row" key={key}>
    <div className="warehouse-place"><strong>{name}</strong></div>
    <div className="warehouse-stock"><span className="warehouse-mobile-label">{headers[1]}</span>{stock}</div>

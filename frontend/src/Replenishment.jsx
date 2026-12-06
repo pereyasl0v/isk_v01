@@ -34,15 +34,27 @@ function combinedRate(warehouses=[]){
 
 function WarehouseList({warehouses=[],periodDays=0}){
   const [showAll,setShowAll]=useState(false);
+  const [sort,setSort]=useState(null);
+  const changeSort=key=>setSort(current=>({key,direction:current?.key===key&&current.direction==='asc'?'desc':'asc'}));
   const ordered=useMemo(()=>{
     const priority={empty:0,estimated:1,unknown_stock:2,unknown_rate:3,no_orders:4};
     return [...warehouses].sort((a,b)=>{
+      if(sort){
+        const value=row=>sort.key==='days_left'
+          ?row.state==='empty'?0:row.state==='estimated'?row.days_left:null
+          :row[sort.key];
+        const left=value(a),right=value(b);
+        const leftKnown=Number.isFinite(left),rightKnown=Number.isFinite(right);
+        if(leftKnown!==rightKnown)return leftKnown?-1:1;
+        if(leftKnown&&left!==right)return (left-right)*(sort.direction==='asc'?1:-1);
+        return (a.warehouse_name||'').localeCompare(b.warehouse_name||'','ru')||String(a.warehouse_id).localeCompare(String(b.warehouse_id));
+      }
       const rank=(priority[a.state]??5)-(priority[b.state]??5);
       if(rank!==0)return rank;
       if(a.state==='estimated')return (a.days_left??Infinity)-(b.days_left??Infinity);
       return (a.warehouse_name||'').localeCompare(b.warehouse_name||'','ru');
     });
-  },[warehouses]);
+  },[warehouses,sort]);
   const plan=planWarehouses(ordered,periodDays);
   const visible=showAll?plan.rows:plan.rows.slice(0,6);
 
@@ -50,6 +62,7 @@ function WarehouseList({warehouses=[],periodDays=0}){
 
   return <div className="warehouse-breakdown">
     <ForecastBreakdown headers={['Склад','Остаток','Скорость расхода','Хватит на','К отгрузке']}
+      sort={sort} onSort={changeSort} sortColumns={{1:'available',2:'rate',3:'days_left'}}
       rows={visible.map(w=>({
         key:w.warehouse_id,
         name:w.warehouse_name||'Склад Ozon',
