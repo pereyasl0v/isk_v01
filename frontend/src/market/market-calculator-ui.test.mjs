@@ -19,10 +19,10 @@ test('each product can collapse to its summary and cost composition lives in the
   assert.ok(component.includes('className={"mc-product-card " + (expanded ? "is-expanded" : "is-collapsed")}'));
   assert.ok(component.includes('aria-expanded={expanded} aria-controls={fieldsId}'));
   const summaryStart = component.indexOf('<span className="mc-product-summary">');
-  const summaryEnd = component.indexOf('</span>', summaryStart);
+  const summaryEnd = component.indexOf('</button>', summaryStart);
   const productSummary = component.slice(summaryStart, summaryEnd);
   assert.ok(productSummary.includes('<strong>{product.name.trim() || "Новый товар"}</strong>'));
-  assert.doesNotMatch(productSummary, /mc-product-quantity|mc-product-unit-cost|quantity\(|unitCost|money\(/);
+  assert.doesNotMatch(productSummary, /mc-product-unit-cost|unitCost|money\(/);
   assert.ok(component.includes('<div><strong>{product.name.trim() || "Товар"}</strong><span>{quantity(product.quantity)} шт.</span></div>'));
   assert.ok(component.includes('<Breakdown product={product} route={route} showProductTotals={true} />'));
   assert.ok(component.includes('className="mc-cost-products"'));

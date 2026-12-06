@@ -5,7 +5,7 @@ import {
   Archive, Plus, Trash2, Save, RotateCcw, Search, X,
   Package, AlertCircle, ChevronDown,
 } from "lucide-react";
-import { DEFAULT_PACKAGING_WEIGHT_PERCENT, batchGrossWeight, DEFAULT_CONTAINER_VOLUME_M3, DEFAULT_ROSTOV_USD_RATE, rostovFreightRateRubPerM3, batchNetWeightKg, batchVolumeM3, purchaseBaseYuan, chinaDeliveryYuan, calculatePreliminaryCost, createDraft, createProduct, n } from "./preliminary-costing.mjs";
+import { DEFAULT_PACKAGING_WEIGHT_PERCENT, batchGrossWeight, DEFAULT_CONTAINER_VOLUME_M3, DEFAULT_ROSTOV_USD_RATE, rostovFreightRateRubPerM3, batchNetWeightKg, grossWeightWithPackaging, batchVolumeM3, purchaseBaseYuan, chinaDeliveryYuan, calculatePreliminaryCost, createDraft, createProduct, n } from "./preliminary-costing.mjs";
 
 export async function request(path, method = "GET", body) {
   const response = await fetch("/api" + path, {
@@ -323,7 +323,7 @@ export default function MarketCalculator({ shipment } = {}) {
         },
       });
       setRecordId(result.id);
-      setCollapsedProductIds(new Set());
+      setCollapsedProductIds(new Set(saved.products.map(product => product.id)));
       setArchiveOpen(false);
       const notices = [];
 
@@ -427,6 +427,11 @@ export default function MarketCalculator({ shipment } = {}) {
               aria-label={(expanded ? "Свернуть" : "Развернуть") + " параметры товара " + (product.name.trim() || "без названия")}>
               <span className="mc-product-summary">
                 <strong>{product.name.trim() || "Новый товар"}</strong>
+                <span className="mc-product-summary-facts">
+                  <span>Количество: {quantity(product.quantity)} шт.</span>
+                  <span>Объём: {volumeFormat.format(volume)} м³</span>
+                  <span>Вес: {volumeFormat.format(draft.grossWeightMode === "kg" ? netWeight : grossWeightWithPackaging(netWeight, draft.packagingWeightPercent ?? DEFAULT_PACKAGING_WEIGHT_PERCENT))} кг ({draft.grossWeightMode === "kg" ? "нетто" : "брутто"})</span>
+                </span>
               </span>
               <ChevronDown className="mc-product-toggle-icon" size={18} aria-hidden="true" />
             </button>
