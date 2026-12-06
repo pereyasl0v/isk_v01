@@ -475,7 +475,8 @@ class AuthApiTests(unittest.TestCase):
 
     def test_remove_or_renew_ozon_key_without_switching_selected_cabinet(self):
         target=self.connect(client_id='456')
-        active=self.connect(client_id='123')
+        active=self.connect_wb()
+        self.client.post('/api/accounts/select',headers=HEAD,json={'account_id':active['account_id']}).raise_for_status()
         removed=self.client.post('/api/disconnect',headers=HEAD,
                                  json={'account_id':target['account_id']})
         self.assertEqual(removed.status_code,200,removed.text)
@@ -493,7 +494,16 @@ class AuthApiTests(unittest.TestCase):
         # A new marketplace selector must never silently reclassify or rewrite
         # existing Ozon IDs, keys, permissions, snapshots or active sessions.
         first=self.connect(client_id='123')
-        second=self.connect(client_id='456')
+        # Simulate multiple accounts created before the single-cabinet rule.
+        # Existing data stays intact; new connections cannot create duplicates.
+        legacy_id=secrets.token_hex(16)
+        with main.store.db() as c:
+            c.execute('''INSERT INTO ozon_accounts
+                (id,user_id,client_id,api_key_ciphertext,roles_json,connected,created_at,updated_at)
+                SELECT ?,user_id,'456',api_key_ciphertext,roles_json,1,created_at,updated_at
+                FROM ozon_accounts WHERE id=?''',(legacy_id,first['account_id']))
+        second={'account_id':legacy_id}
+        self.client.post('/api/accounts/select',headers=HEAD,json={'account_id':legacy_id}).raise_for_status()
         original_ids={first['account_id'],second['account_id']}
         me=self.client.get('/api/auth/me')
         self.assertEqual(me.status_code,200,me.text)
@@ -520,6 +530,27 @@ class AuthApiTests(unittest.TestCase):
         self.assertEqual(by_id[first['account_id']]['marketplace'],'ozon')
         self.assertFalse(by_id[first['account_id']]['connected'])
         self.assertTrue(by_id[second['account_id']]['connected'])
+
+    def test_only_one_connected_cabinet_per_marketplace_and_key_updates_remain_possible(self):
+        ozon=self.connect()
+        wb=self.connect_wb()
+        r=self.client.post('/api/connect',headers=HEAD,json={'client_id':'456','api_key':OTHER_OZON_TEST_KEY})
+        self.assertEqual(r.status_code,409,r.text)
+        self.assertIn('один кабинет Ozon',r.json()['detail'])
+        r=self.client.post('/api/wb/connect',headers=HEAD,json={'api_token':OTHER_SELLER_WB_TEST_TOKEN})
+        self.assertEqual(r.status_code,409,r.text)
+        self.assertIn('один кабинет ВБ',r.json()['detail'])
+        self.assertEqual(self.connect(api_key=REPLACEMENT_OZON_TEST_KEY)['account_id'],ozon['account_id'])
+        self.assertEqual(self.connect_wb(api_token=NEW_WB_TEST_TOKEN)['account_id'],wb['account_id'])
+        connected=[a for a in self.client.get('/api/accounts').json()['accounts'] if a['connected']]
+        self.assertEqual(len(connected),2)
+        self.assertEqual({a['marketplace'] for a in connected},{'ozon','wb'})
+        self.client.post('/api/disconnect',headers=HEAD,json={'account_id':ozon['account_id']}).raise_for_status()
+        replacement=self.connect(client_id='456')
+        self.assertNotEqual(replacement['account_id'],ozon['account_id'])
+        self.client.post('/api/wb/disconnect',headers=HEAD,json={'account_id':wb['account_id']}).raise_for_status()
+        replacement=self.connect_wb(client_id='another-seller',api_token=OTHER_SELLER_WB_TEST_TOKEN)
+        self.assertNotEqual(replacement['account_id'],wb['account_id'])
 
     def test_disconnect_keeps_account_and_history_for_reconnect(self):
         account=self.connect()
@@ -669,6 +700,7 @@ class AuthApiTests(unittest.TestCase):
 
     def test_product_costs_persist_per_account_and_import_only_missing_skus(self):
         first=self.connect(client_id='123')['account_id']
+        self.client.post('/api/disconnect',headers=HEAD,json={'account_id':first}).raise_for_status()
         second=self.connect(client_id='456')['account_id']
         path=f'/api/accounts/{first}/product-costs'
         other_path=f'/api/accounts/{second}/product-costs'

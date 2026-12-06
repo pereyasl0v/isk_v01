@@ -376,6 +376,10 @@ class Store:
         now=datetime.now(timezone.utc).isoformat()
         roles_json=json.dumps(roles,ensure_ascii=False,separators=(',',':'))
         with self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            if c.execute('SELECT 1 FROM ozon_accounts WHERE user_id=? AND connected=1 AND client_id<>?',
+                         (str(user_id),str(client_id))).fetchone():
+                raise ValueError('Можно подключить только один кабинет Ozon. Сначала удалите ключ текущего кабинета.')
             row=c.execute('SELECT id FROM ozon_accounts WHERE user_id=? AND client_id=?',
                           (str(user_id),str(client_id))).fetchone()
             if row:
@@ -475,6 +479,9 @@ class Store:
                     legacy=c.execute('SELECT id FROM wb_accounts WHERE user_id=? AND client_id=?',
                                      (user_id,client_id)).fetchone()
                     account_id=legacy[0] if legacy else None
+            if c.execute('SELECT 1 FROM wb_accounts WHERE user_id=? AND connected=1 AND id<>?',
+                         (user_id,account_id or '')).fetchone():
+                raise ValueError('Можно подключить только один кабинет ВБ. Сначала удалите токен текущего кабинета.')
             if account_id is not None:
                 target=c.execute('SELECT seller_sid FROM wb_accounts WHERE id=? AND user_id=?',
                                  (account_id,user_id)).fetchone()

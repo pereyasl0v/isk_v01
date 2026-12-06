@@ -559,6 +559,8 @@ def connect(body:Connect,request:Request):
     if not ENCRYPTION_KEY:
         raise HTTPException(503,'Подключение недоступно: настройте ISK encryption key Docker secret.')
     client_id=body.client_id
+    if any(a['connected'] and a['client_id']!=client_id for a in store.list_ozon_accounts(auth['user_id'])):
+        raise HTTPException(409,'Можно подключить только один кабинет Ozon. Сначала удалите ключ текущего кабинета.')
     api_key=body.api_key.get_secret_value()
     try:
         api=Ozon(client_id,api_key)
@@ -566,7 +568,10 @@ def connect(body:Connect,request:Request):
     except ApiError as exc:
         raise HTTPException(400,str(exc)) from None
     ciphertext=encrypt_secret(api_key,ENCRYPTION_KEY)
-    account=store.upsert_ozon_account(auth['user_id'],client_id,ciphertext,roles)
+    try:
+        account=store.upsert_ozon_account(auth['user_id'],client_id,ciphertext,roles)
+    except ValueError as exc:
+        raise HTTPException(409,str(exc)) from None
     scope='account:'+account['id']
     store.migrate_legacy_client_data(client_id,scope,account['id'])
     if body.activate:

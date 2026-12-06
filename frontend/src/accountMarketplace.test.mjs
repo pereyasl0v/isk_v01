@@ -55,3 +55,11 @@ test('credential removal targets the card and the directory only shows connected
   assert.doesNotMatch(connection,/Отключённые кабинеты/);
   assert.match(connection,/filter\(account=>account.connected\)/);
 });
+
+import {accountLabel} from './account-label.mjs';
+
+test('marketplace cabinet names never expose identifiers',()=>{
+ assert.equal(accountLabel({marketplace:'wb',sid:'private-sid',client_id:'private-id'}),'Кабинет ВБ');
+ assert.equal(accountLabel({marketplace:'ozon',client_id:'123456'}),'Кабинет Ozon');
+ assert.equal(accountLabel({client_id:'legacy-id'}),'Кабинет Ozon');
+});

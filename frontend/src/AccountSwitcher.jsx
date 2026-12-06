@@ -1,3 +1,4 @@
+import {accountLabel as title} from './account-label.mjs';
 import {useEffect, useId, useRef, useState} from 'react';
 import {NavLink, useLocation, useNavigate} from 'react-router-dom';
 import {ChevronDown, CircleCheck} from 'lucide-react';
@@ -8,8 +9,6 @@ const routes = [
  ['/stocks', '/wb/stocks'],
  ['/replenishment', '/wb/forecast'],
 ];
-const title = account => (account.marketplace === 'wb' ? 'WB' : 'Ozon') +
- ' · Кабинет ' + (account.sid || account.client_id);
 
 function MarketplaceIcon({account}) {
  const marketplace = account.marketplace === 'wb' ? 'wb' : 'ozon';

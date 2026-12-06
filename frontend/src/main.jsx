@@ -1,3 +1,4 @@
+import {accountLabel} from './account-label.mjs';
 import OverviewGreeting from './OverviewGreeting';
 import AccountSwitcher from './AccountSwitcher';
 import StockInventoryLayout from './StockInventoryLayout';
@@ -458,6 +459,8 @@ function Connection(){
  const {state,me,reload,setError}=useApp();
  const navigate=useNavigate();
  const accounts=(me?.accounts||[]).filter(account=>account.connected);
+ const hasOzon=accounts.some(account=>(account.marketplace||'ozon')==='ozon');
+ const hasWB=accounts.some(account=>account.marketplace==='wb');
  const [client,setClient]=useState('');
  const [wbAccount,setWbAccount]=useState(null);
  const [renewingOzon,setRenewingOzon]=useState(false);
@@ -496,6 +499,7 @@ function Connection(){
 
  function chooseMarketplace(marketplace){
   setAddMenuOpen(false);
+  if(marketplace==='ozon'?hasOzon:hasWB)return;
   setAddMode(marketplace);
   setRenewingOzon(false);
   setWbAccount(null);
@@ -579,7 +583,7 @@ function Connection(){
     <span className={'marketplace-symbol '+(isOzon?'marketplace-symbol-ozon':'marketplace-symbol-wb')} aria-hidden="true">{isOzon?<span className="marketplace-symbol-text">oz</span>:'wb'}</span>
     <div className="marketplace-account-info">
      <div className="marketplace-account-title">
-      <strong>{account.sid?'SID ':'Кабинет '}{account.client_id}</strong>
+      <strong>{accountLabel(account)}</strong>
       <span className={'marketplace-account-platform '+(isOzon?'platform-ozon':'platform-wb')}>{isOzon?'Ozon':'Wildberries'}</span>
      </div>
      {isOzon&&<small>Права: {account.roles?.join(', ')||'нет данных'}</small>}
@@ -605,9 +609,9 @@ function Connection(){
   <div className="marketplace-accounts-header">
    <div>
     <h1>Мои кабинеты</h1>
-    <p>Все подключения к маркетплейсам в одном месте.</p>
+    <p>Один кабинет Ozon и один кабинет ВБ.</p>
    </div>
-   <div className="marketplace-add-menu-wrap" ref={addMenuRef}>
+   {(!hasOzon||!hasWB)&&<div className="marketplace-add-menu-wrap" ref={addMenuRef}>
     <button type="button" className="marketplace-add-trigger" ref={addButtonRef}
      aria-expanded={addMenuOpen} aria-controls="marketplace-add-menu"
      aria-haspopup="true" disabled={busy}
@@ -616,18 +620,18 @@ function Connection(){
     </button>
     {addMenuOpen&&<div id="marketplace-add-menu" className="marketplace-add-menu"
      role="group" aria-label="Выберите маркетплейс">
-     <button type="button" ref={addFirstOptionRef} className="marketplace-add-option" onClick={()=>chooseMarketplace('ozon')}>
+     {!hasOzon&&<button type="button" ref={addFirstOptionRef} className="marketplace-add-option" onClick={()=>chooseMarketplace('ozon')}>
       <span className="marketplace-symbol marketplace-symbol-ozon" aria-hidden="true"><span className="marketplace-symbol-text">oz</span></span>
       <span className="marketplace-add-option-text"><strong>Добавить кабинет Ozon</strong><small>Подключение через Seller API</small></span>
       <ArrowRight size={15}/>
-     </button>
-     <button type="button" className="marketplace-add-option" onClick={()=>chooseMarketplace('wb')}>
+     </button>}
+     {!hasWB&&<button type="button" ref={hasOzon?addFirstOptionRef:null} className="marketplace-add-option" onClick={()=>chooseMarketplace('wb')}>
       <span className="marketplace-symbol marketplace-symbol-wb" aria-hidden="true">wb</span>
       <span className="marketplace-add-option-text"><strong>Добавить кабинет WB</strong><small>Подключение через API Поставок</small></span>
       <ArrowRight size={15}/>
-     </button>
+     </button>}
     </div>}
-   </div>
+   </div>}
   </div>
 
   <section className="panel marketplace-accounts-panel">
@@ -649,7 +653,7 @@ function Connection(){
    onClose={()=>setRemoveAccount(null)} onCancel={event=>{if(busy)event.preventDefault()}}>
    {removeAccount&&<>
     <h3 id="marketplace-key-dialog-title">{removeAccount.marketplace==='wb'?'Удалить токен Wildberries?':'Удалить ключ Ozon?'}</h3>
-    <p className="marketplace-key-dialog-account">{removeAccount.sid?'SID ':'Кабинет '}{removeAccount.client_id}</p>
+    <p className="marketplace-key-dialog-account">{accountLabel(removeAccount)}</p>
     <p>Кабинет исчезнет из списка. Ранее загруженные данные сохранятся.</p>
     {removeError&&<p className="notice marketplace-form-error" role="alert">{removeError}</p>}
     <div className="marketplace-key-dialog-actions">
