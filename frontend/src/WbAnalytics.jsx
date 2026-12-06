@@ -1,151 +1,26 @@
+import Finance from './WbFinance';
+import {getDigitizationPeriod} from './digitization-period.mjs';
 import DateRangeFields from './DateRangeFields';
 import WbSupplyPlan from './WbSupplyPlan';
 import StockInventoryLayout from './StockInventoryLayout';
-import {DigitizationLayout, DigitizationPage, DigitizationPeriodCard, DigitizationSection, Metric} from './DigitizationLayout';
+import {DigitizationPage, DigitizationPeriodCard} from './DigitizationLayout';
 import {useEffect, useRef, useState} from 'react';
-import {Boxes, Calculator, CircleCheck, Package, ReceiptText, RefreshCw, Truck, Warehouse} from 'lucide-react';
+import {Boxes, CircleCheck, Database, Package, RefreshCw, Truck, Warehouse} from 'lucide-react';
 import {WB_ACTIVITY_REFRESH_MS, wbActivityFresh, wbOverviewPeriod} from './wb-overview-period.mjs';
 import {salesSelectionWindow} from './sales-chart-range.mjs';
 
 const format = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 2});
 const number = value => value == null ? '—' : format.format(value);
-const money = value => value == null ? '—' : number(value) + ' ₽';
 const dateFormat = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Europe/Moscow'});
 
 function initialPeriod(section) {
  const today = new Date();
  if (section === 'finance') {
-  const to = dateFormat.format(today);
+  const to = getDigitizationPeriod(1,today).to;
   return {from: to.slice(0, 7) + '-01', to};
  }
  return {from: dateFormat.format(new Date(today.getTime() - 14 * 86400000)),
          to: dateFormat.format(new Date(today.getTime() - 86400000))};
-}
-
-const productColumns = [['nmId', 'Артикул WB'], ['article', 'Артикул продавца'], ['size', 'Размер']];
-const costKey = row => [row.nmId, row.size, row.barcode].join('|');
-
-function Finance({data: snapshot, accountId, Table}) {
- const storageKey = 'isk:wb:costs:' + accountId;
- const [costs, setCosts] = useState(() => {
-  try { return JSON.parse(localStorage.getItem(storageKey)) || {}; }
-  catch { return {}; }
- });
- const rateKey = 'isk:wb:usn-rate:' + accountId;
- const [taxRate, setTaxRate] = useState(() => {
-  try { return localStorage.getItem(rateKey) ?? '6'; }
-  catch { return '6'; }
- });
- function saveTaxRate(event) {
-  const value = event.target.value;
-  setTaxRate(value);
-  if(value==='' || !event.target.validity.valid)return;
-  try { localStorage.setItem(rateKey,value); } catch {}
- }
- const [day, setDay] = useState('');
- const expenseKey = 'isk:wb:daily-expenses:' + accountId;
- const [expenseMap, setExpenseMap] = useState(() => {
-  try { return JSON.parse(localStorage.getItem(expenseKey)) || {}; } catch { return {}; }
- });
- function setExpense(date, value) {
-  const next = {...expenseMap, [date]: value};
-  setExpenseMap(next);
-  try { localStorage.setItem(expenseKey, JSON.stringify(next)); } catch {}
- }
- const [legacyExpenses, setLegacyExpenses] = useState('0');
- if (!snapshot) return <p className="notice">Загрузите ежедневные отчёты WB за выбранный период.</p>;
- const dates = [];
- for (let t = Date.parse(snapshot.start); t <= Date.parse(snapshot.end); t += 86400000)
-  dates.push(new Date(t).toISOString().slice(0,10));
- const picker = snapshot.days && <label className="field digitization-day-filter">Показать прибыль
-  <select value={day} onChange={event=>setDay(event.target.value)}>
-   <option value="">За весь период</option>
-   {dates.map(date=><option key={date} value={date}>{date}{snapshot.days[date] ? '' : ' · нет отчёта'}</option>)}
-  </select></label>;
- const data = day ? snapshot.days?.[day] && {...snapshot.days[day], start:day, end:day} : snapshot;
- if (!data?.reports.length) return <>{picker}<p className="notice">За выбранные даты в выгрузке WB пока нет отчётов. Прибыль ещё неизвестна.</p></>;
- const {totals, reports, items} = data;
- const expenseDates = day ? [day] : dates;
- const expenses = snapshot.days ? expenseDates.reduce((sum,date)=>sum + Number(expenseMap[date] || 0),0) : Number(legacyExpenses);
- const reportDays = new Set();
- for (const report of reports) {
-  const end = Date.parse(report.end);
-  for (let day = Date.parse(report.start); day <= end; day += 86400000) {
-   reportDays.add(new Date(day).toISOString().slice(0,10));
-  }
- }
- const requestedDays = (Date.parse(data.end) - Date.parse(data.start)) / 86400000 + 1;
- const periodComplete = reportDays.size === requestedDays;
- const complete = reports.every(report => report.detail);
- const covered = complete && items.every(row => costs[costKey(row)] !== undefined && costs[costKey(row)] !== '');
- const cogs = covered ? items.reduce((sum, row) => sum + row.quantity * Number(costs[costKey(row)]), 0) : null;
- const realized = totals.sales;
- const rate = Number(taxRate);
- const taxBase = Number.isFinite(realized) ? Math.max(0,realized) : null;
- const tax = taxBase !== null && taxRate !== '' && Number.isFinite(rate) && rate >= 0 && rate <= 100
-  ? Math.round(taxBase * rate) / 100 : null;
- const profit = covered && tax !== null
-  ? Math.round((totals.payable - cogs - tax - Number(expenses)) * 100) / 100 : null;
- const margin = profit != null && realized ? number(profit / realized * 100) + '%' : undefined;
- const quantity = complete ? items.reduce((sum,row)=>sum+row.quantity,0) : null;
- const metrics = [
-  {label:periodComplete && !snapshot.days ? 'Чистая прибыль/Марж-сть' : 'Чистая прибыль (предварительно)',
-   value:profit, note:periodComplete?margin:[`Отчёты за ${reportDays.size} из ${requestedDays} дн.`, margin].filter(Boolean).join(' · '),
-   icon:Boxes},
-  {label:'Реализация', value:realized, note:quantity == null ? undefined : number(quantity)+' шт.'},
-  {label:'К перечислению за товар', value:totals.for_pay},
-  {label:'К оплате по отчётам WB', value:totals.payable},
-  {label:'Логистика', value:totals.delivery, icon:Truck},
-  {label:'Хранение', value:totals.storage, icon:Boxes},
-  {label:'Обработка товара', value:totals.processing},
-  {label:'Себестоимость продаж', value:cogs, icon:Calculator},
-  {label:'Операционные расходы', value:expenses},
-  {label:'Расчётный налог УСН', value:tax, note:tax==null?undefined:`${number(rate)}% от ${money(taxBase)}`, icon:ReceiptText},
- ].filter(metric=>Number.isFinite(metric.value));
- return <DigitizationLayout
-  header={<>
-   {picker}
-   {!snapshot.days && <p className="notice">Сохранён недельный отчёт. Чтобы выбрать день, нажмите «Обновить период».</p>}
-   {!periodComplete && <p className="notice" role="status">Отчёты WB покрывают {reportDays.size} из {requestedDays} дн. периода. Предварительная прибыль учитывает реализацию по загруженным отчётам и введённые расходы целиком.</p>}
-   {complete && !covered && <p className="notice">Для расчёта чистой прибыли укажите себестоимость проданных или возвращённых товаров ниже.</p>}
-   {!complete && <p className="notice" role="status">По части отчётов доступны только итоговые суммы WB.</p>}
-  </>}
-  metrics={metrics.length>0&&metrics.map(metric=><Metric key={metric.label} {...metric}/>)}
-  products={items.length>0&&<DigitizationSection title="Продажи и себестоимость по артикулам">
-   <Table rows={items} tableClassName="digitization-sales-table wb-cost-table" label="Продажи и себестоимость по артикулам" columns={[
-    ...productColumns,['barcode','Баркод'],['quantity','Продано за вычетом возвратов, шт',number],
-    ['cost','Себестоимость единицы, ₽',(_, row)=><input type="number" min="0" step="0.01"
-     aria-label={`Себестоимость ${row.article || row.nmId}, ${row.barcode || row.size}`}
-     value={costs[costKey(row)] ?? ''} onChange={event=>{
-      const value=event.target.value;
-      if(value!=='' && (!Number.isFinite(Number(value)) || Number(value)<0))return;
-      const next={...costs,[costKey(row)]:value};
-      setCosts(next);
-      try { localStorage.setItem(storageKey,JSON.stringify(next)); } catch {}
-     }}/>],
-   ]}/>
-  </DigitizationSection>}
-  expenses={<DigitizationSection title="Налоги и операционные расходы">
-   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-    <label className="field">УСН «Доходы», %<input type="number" min="0" max="100" step="0.01" value={taxRate} onChange={saveTaxRate}/></label>
-    {snapshot.days && expenseDates.length > 1
-     ? <div>Расходы вне WB за период: {money(expenses)}<p className="muted">Чтобы внести расходы, выберите день.</p></div>
-     : <label className="field">Расходы вне WB, ₽<input type="number" step="0.01"
-       value={snapshot.days ? expenseMap[expenseDates[0]] ?? '0' : legacyExpenses}
-       onChange={e=>snapshot.days ? setExpense(expenseDates[0], e.target.value) : setLegacyExpenses(e.target.value)}/></label>}
-   </div>
-   {tax!=null&&<p className="muted mt-2">Оценка УСН по реализации WB до удержаний, без учёта страховых взносов.</p>}
-  </DigitizationSection>}
-  operations={<DigitizationSection title={snapshot.days ? "Ежедневные отчёты WB" : "Еженедельные отчёты WB"} last>
-   <Table rows={reports} label="Отчёты реализации WB" columns={[
-    ['id','Номер'],['start','Начало'],['end','Окончание'],
-    ['type','Тип',v=>({1:'Основной',2:'По выкупам'}[v] || (v ?? ''))],
-    ['for_pay','За товар',v=>v==null?'':money(v)],['delivery','Доставка',v=>v==null?'':money(v)],
-    ['storage','Хранение',v=>v==null?'':money(v)],['processing','Обработка',v=>v==null?'':money(v)],
-    ['payable','К оплате',v=>v==null?'':money(v)],
-   ].filter(([key])=>reports.some(report=>report[key]!=null))}/>
-  </DigitizationSection>}
- />;
 }
 
 function WbOverview({activity, stocks, period, days, setDays, busy, Table, Card, SalesChart}) {
@@ -235,6 +110,9 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
  const [data, setData] = useState(null);
  const [busy, setBusy] = useState(false);
  const [error, setError] = useState('');
+ const [finance,setFinance]=useState(null);
+ const [financeReload,setFinanceReload]=useState(0);
+ const financeAttempts=useRef(new Set());
  const running = Boolean(data?.job?.running);
  const overviewRefresh = useRef(null);
  const lastAutomaticAttempt = useRef(0);
@@ -265,13 +143,33 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
   setError('');
   try {
    const body = kind === 'stocks' ? {section: kind} : {section: kind, date_from: dates.from, date_to: dates.to, refresh_if_stale:refreshIfStale};
-   await api(url + '/sync', body);
+   const result=await api(url + '/sync', body);
+   if(result.error)setError(result.error);
+   if(kind==='finance')setFinanceReload(value=>value+1);
   } catch (e) {
    setError(e.message);
   } finally {
    setBusy(false);
   }
  }
+
+ useEffect(()=>{
+  if(section!=='finance'||!period.from||!period.to||period.from>period.to)return;
+  let live=true;
+  setFinance(old=>old?.start===period.from&&old?.requested_end===period.to?old:null);
+  const q=new URLSearchParams({date_from:period.from,date_to:period.to});
+  const timer=setTimeout(()=>api('/wb/accounts/'+accountId+'/finance?'+q).then(next=>{
+   if(!live)return;
+   setFinance(next);
+   const key=accountId+':'+period.from+':'+period.to;
+   if(!busy&&!running&&next.cache.eligible_missing_days.length>0&&
+      !(next.cache.retry_at>Date.now()/1000)&&!financeAttempts.current.has(key)){
+    financeAttempts.current.add(key);
+    sync('finance',period);
+   }
+  }).catch(e=>{if(live)setError(e.message)}),120);
+  return()=>{live=false;clearTimeout(timer)};
+ },[section,accountId,period.from,period.to,running,financeReload]);
 
  overviewRefresh.current = () => {
   if(document.hidden||busy||running)return;
@@ -312,22 +210,25 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
   overview: [['activity','Обновить заказы и продажи'],['stocks','Обновить остатки']],
  };
  if(section==='finance'){
-  const finance=data?.finance;
+  const cache=finance?.cache;
   return <DigitizationPage period={<DigitizationPeriodCard status={finance&&
-   <div className="digitization-cache-status hit"><CircleCheck size={15}/>
-    <span>Данные за {finance.start} — {finance.end}</span>
-    {finance.at&&<small>обновлено {new Date(finance.at).toLocaleString('ru-RU')}</small>}
+   <div className={"digitization-cache-status "+(cache.complete?"hit":"miss")}>{cache.complete?<CircleCheck size={15}/>:<Database size={15}/>}
+    <span>Внутренняя БД: {cache.available_days} из {cache.requested_days} дн.</span>
+    {finance.at&&<small>обновлено {new Date(finance.at).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})}</small>}
    </div>}>
    <div className="date-range-actions">
     <DateRangeFields period={period} setPeriod={setPeriod} fromLabel="Начало периода" toLabel="Конец периода"/>
-    <button className="primary digitization-refresh" type="button" disabled={lock||!validPeriod}
-     onClick={()=>sync('finance')}>Обновить период <RefreshCw size={16}/></button>
+    <button className="primary digitization-refresh" type="button" disabled={lock||!validPeriod||cache?.retry_at>Date.now()/1000}
+     onClick={()=>sync('finance')}>Загрузить недостающие дни <RefreshCw size={16}/></button>
    </div>
   </DigitizationPeriodCard>}>
-   {(error || data?.job?.error) && <p className="notice" role="alert">{error || data.job.error}</p>}
-   {lock && <p className="notice" role="status">Загружаем отчёты WB за выбранный период.</p>}
+   <p className="muted mb-3">Сохранённые дни читаются из базы. Новые отчёты загружаются ежедневно в 08:00 по Москве; текущий день доступен в «Обзоре».</p>
+   {(error || cache?.error || data?.job?.error) && <p className="notice" role="alert">{error || cache?.error || data.job.error}</p>}
+   {cache?.retry_at>Date.now()/1000&&<p className="muted mb-3">Повторная загрузка доступна после {new Date(cache.retry_at*1000).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})} (МСК). Сохранённые данные доступны.</p>}
+   {lock && <p className="notice" role="status">Загружаем недостающие отчёты WB. Сохранённые дни не запрашиваются повторно.</p>}
+   {cache?.pending_days?.length>0&&<p className="notice">Нет полного отчёта WB за {cache.pending_days.length} дн. Опубликованные дни сохранены; ожидающие отчёты за последние 14 дней проверяются утром.</p>}
    <div className="digitization-content">
-    <Finance key={finance?.start + ':' + finance?.end} data={finance} accountId={accountId} Table={Table}/>
+    <Finance key={accountId} data={finance} accountId={accountId} api={api} Table={Table}/>
    </div>
   </DigitizationPage>;
  }

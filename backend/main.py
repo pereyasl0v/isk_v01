@@ -22,7 +22,7 @@ from .security import (SESSION_TTL_SECONDS, decrypt_secret, decrypt_wb_token, en
                        hash_password, load_encryption_key, token_digest, valid_username, verify_password)
 from .ozon import Ozon, ApiError, MOSCOW_TZ
 from .wildberries import Wildberries, WildberriesApiError
-from . import wb_slots, wb_analytics
+from . import wb_slots, wb_analytics, wb_finance
 from .storage import Store
 from .inventory import summarize, aggregate
 from .replenishment import calculate as replenishment_calculate, first_stock_days
@@ -631,6 +631,67 @@ class WbAnalyticsSync(BaseModel):
     date_to: date | None = None
 
 
+WbCostKey = Annotated[str, Field(pattern=r"^[0-9]{1,30}\|[^\x00-\x1f|]{0,100}\|[^\x00-\x1f|]{0,100}$", max_length=232)]
+WbExpenseAmount = Annotated[FiniteFloat, Field(ge=-1_000_000_000,le=1_000_000_000)]
+
+
+class WbTaxUpdate(BaseModel):
+    rate: Annotated[FiniteFloat, Field(ge=0,le=100)]
+
+
+class WbExpenseUpdate(BaseModel):
+    amount: WbExpenseAmount
+
+
+class WbFinanceImport(BaseModel):
+    costs: dict[WbCostKey,ProductCostAmount | None] = Field(default_factory=dict,max_length=20_000)
+    expenses: dict[date,WbExpenseAmount] = Field(default_factory=dict,max_length=20_000)
+    tax_rate: Annotated[FiniteFloat, Field(ge=0,le=100)] | None = None
+
+
+@app.get('/api/wb/accounts/{account_id}/finance-inputs')
+def read_wb_finance_inputs(account_id: str, request: Request):
+    connected_wb_account(request,account_id)
+    return store.wb_finance_inputs(account_id)
+
+
+@app.put('/api/wb/accounts/{account_id}/finance-inputs/costs/{key:path}')
+def save_wb_cost(account_id: str, key: WbCostKey, body: ProductCostUpdate, request: Request):
+    connected_wb_account(request,account_id)
+    return {'cost':store.save_wb_finance_input(account_id,'cost:'+key,body.cost)}
+
+
+@app.put('/api/wb/accounts/{account_id}/finance-inputs/tax-rate')
+def save_wb_tax_rate(account_id: str, body: WbTaxUpdate, request: Request):
+    connected_wb_account(request,account_id)
+    return {'rate':store.save_wb_finance_input(account_id,'tax_rate',body.rate)}
+
+
+@app.put('/api/wb/accounts/{account_id}/finance-inputs/expenses/{day}')
+def save_wb_expense(account_id: str, day: date, body: WbExpenseUpdate, request: Request):
+    connected_wb_account(request,account_id)
+    return {'amount':store.save_wb_finance_input(account_id,'expense:'+str(day),body.amount)}
+
+
+@app.post('/api/wb/accounts/{account_id}/finance-inputs/import')
+def import_wb_finance_inputs(account_id: str, body: WbFinanceImport, request: Request):
+    connected_wb_account(request,account_id)
+    values={**{'cost:'+key:value for key,value in body.costs.items()},
+            **{'expense:'+str(day):value for day,value in body.expenses.items()}}
+    if body.tax_rate is not None:
+        values['tax_rate']=body.tax_rate
+    store.import_wb_finance_inputs(account_id,values)
+    return store.wb_finance_inputs(account_id)
+
+
+@app.get('/api/wb/accounts/{account_id}/finance')
+def read_wb_finance(account_id: str, date_from: date, date_to: date, request: Request):
+    connected_wb_account(request,account_id)
+    if date_from>date_to or (date_to-date_from).days>366:
+        raise HTTPException(422,'Выберите период не более года.')
+    return wb_finance.read_finance(store,account_id,date_from,date_to)
+
+
 @app.get('/api/wb/accounts/{account_id}/analytics')
 def read_wb_analytics(account_id: str, request: Request):
     connected_wb_account(request,account_id)
@@ -646,10 +707,18 @@ def sync_wb_analytics(account_id: str, body: WbAnalyticsSync, request: Request,
     first, last = body.date_from, body.date_to
     today = wb_analytics.today()
     if body.section != 'stocks':
-        if first is None or last is None or not first <= last <= today or (last-first).days >= 90:
-            raise HTTPException(422,'Выберите период до 90 дней с окончанием не позже сегодня.')
+        if first is None or last is None or not first <= last <= today or (last-first).days >= (366 if body.section == 'finance' else 90):
+            limit='года' if body.section == 'finance' else '90 дней'
+            raise HTTPException(422,f'Выберите период до {limit} с окончанием не позже сегодня.')
         if body.section == 'activity' and (today-first).days > 90:
             raise HTTPException(422,'Оперативная статистика WB доступна за последние 90 дней.')
+    if body.section == 'finance':
+        wb_finance.migrate_snapshot(store,account_id)
+        state=wb_finance.status(store,account_id)
+        if state.get('retry_at',0)>time.time():
+            return {'started':False,**state}
+        if not wb_finance.due_days(store,account_id,first,last):
+            return {'started':False,'cached':True}
     if body.section == 'activity' and body.refresh_if_stale:
         previous = store.latest(f'wb:{account_id}', 'wb_activity')
         if wb_analytics.activity_fresh(previous, first, last):
@@ -1075,6 +1144,7 @@ def run_digitization_schedule(stop):
             now=datetime.now(MOSCOW_TZ)
             schedule_morning_digitization(now)
             schedule_month_reconciliation(now)
+            wb_finance.schedule(store,ENCRYPTION_KEY,now)
         except Exception:
             logging.getLogger(__name__).exception('Ошибка расписания оцифровки')
         stop.wait(60-time.time()%60)

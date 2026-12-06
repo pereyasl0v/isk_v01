@@ -29,7 +29,8 @@ class WbAnalyticsTests(unittest.TestCase):
         self.assertTrue(all(call.kwargs['body']['period'] == 'daily' for call in fetch.call_args_list))
         self.assertEqual(data['days']['2026-11-23']['totals'], data['totals'])
         self.assertNotIn('2026-11-24', data['days'])
-        self.assertEqual(fetch.call_args.kwargs['body']['rrdId'], 1)
+        self.assertEqual(fetch.call_args.kwargs['body']['rrdId'], 0)
+        self.assertEqual(fetch.call_count, 2)  # No empty final page request.
         self.assertEqual(data['totals']['payable'], 1975.51)
         self.assertEqual(sum(r['quantity'] for r in data['items']), 7)
         self.assertTrue(all(r['detail'] for r in data['reports']))

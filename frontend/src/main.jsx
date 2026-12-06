@@ -29,8 +29,8 @@ const SALES_REFRESH_INTERVAL=10*60*1000;
 const nf=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
 const num=v=>v===null||v===undefined?'—':nf.format(v);
 const date=v=>v?new Date(v).toLocaleString('ru-RU'):'Ещё не загружено';
-async function api(path,body){
- const r=await fetch('/api'+path,{credentials:'same-origin',method:body===undefined?'GET':'POST',headers:body===undefined?{}:{'Content-Type':'application/json','X-Local-App':'fbo'},body:body===undefined?undefined:JSON.stringify(body)});
+async function api(path,body,method){
+ const r=await fetch('/api'+path,{credentials:'same-origin',method:method||(body===undefined?'GET':'POST'),headers:body===undefined?{}:{'Content-Type':'application/json','X-Local-App':'fbo'},body:body===undefined?undefined:JSON.stringify(body)});
  const data=await r.json(); if(!r.ok){const e=new Error(data.detail||'Запрос не выполнен');e.status=r.status;throw e;}return data;
 }
 function useApp(){return useContext(Context)}

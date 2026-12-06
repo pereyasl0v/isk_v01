@@ -14,6 +14,11 @@ COMMON_API = "https://common-api.wildberries.ru"
 class WildberriesApiError(Exception):
     """Safe, user-facing Wildberries API error."""
 
+    def __init__(self, message, *, status_code=None, retry_after=0):
+        super().__init__(message)
+        self.status_code = status_code
+        self.retry_after = retry_after
+
 
 class Wildberries:
     def __init__(self, api_token: str):
@@ -59,7 +64,14 @@ class Wildberries:
         if response.status_code == 404 and missing_message:
             raise WildberriesApiError(missing_message)
         if response.status_code == 429:
-            raise WildberriesApiError("Wildberries временно ограничил запросы. Повторите позже.")
+            retry_after = 60
+            try:
+                retry_after = max(60, min(86400, float(response.headers.get('X-Ratelimit-Retry')
+                    or response.headers.get('Retry-After') or 60)))
+            except (TypeError, ValueError):
+                pass
+            raise WildberriesApiError("Wildberries временно ограничил запросы. Повторите позже.",
+                                      status_code=429, retry_after=retry_after)
         raise WildberriesApiError(f"Не удалось {operation} Wildberries (HTTP {response.status_code}).")
 
 

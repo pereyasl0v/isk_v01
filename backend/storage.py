@@ -106,6 +106,13 @@ class Store:
                 account_id TEXT NOT NULL, sku TEXT NOT NULL, payload TEXT NOT NULL,
                 PRIMARY KEY(account_id,sku),
                 FOREIGN KEY(account_id) REFERENCES ozon_accounts(id) ON DELETE CASCADE)""")
+            c.execute("""CREATE TABLE IF NOT EXISTS wb_finance_inputs (
+                account_id TEXT NOT NULL, input_key TEXT NOT NULL, payload TEXT NOT NULL,
+                PRIMARY KEY(account_id,input_key),
+                FOREIGN KEY(account_id) REFERENCES wb_accounts(id) ON DELETE CASCADE)""")
+            c.execute("""CREATE TABLE IF NOT EXISTS wb_api_limits (
+                account_id TEXT NOT NULL, endpoint TEXT NOT NULL, next_at REAL NOT NULL,
+                PRIMARY KEY(account_id,endpoint))""")
             c.execute('''CREATE TABLE IF NOT EXISTS costing_workspaces (
                 user_id TEXT PRIMARY KEY, revision INTEGER NOT NULL DEFAULT 0,
                 updated_at TEXT NOT NULL, payload TEXT NOT NULL,
@@ -197,6 +204,59 @@ class Store:
                    ON CONFLICT(account_id,sku) DO NOTHING""",
                 ((account_id,sku,self._encode_payload(data)) for sku,data in rows.items()),
             )
+
+    def wb_finance_inputs(self,account_id):
+        with self.db() as c:
+            rows=c.execute("SELECT input_key,payload FROM wb_finance_inputs WHERE account_id=?",
+                           (account_id,)).fetchall()
+        result={'costs':{},'expenses':{},'tax_rate':6}
+        for key,payload in rows:
+            value=self._decode_payload(payload)
+            if key=='tax_rate': result[key]=value
+            elif key.startswith('cost:'): result['costs'][key[5:]]=value
+            elif key.startswith('expense:'): result['expenses'][key[8:]]=value
+        return result
+
+    def save_wb_finance_input(self,account_id,key,value):
+        with self.db() as c:
+            c.execute("""INSERT INTO wb_finance_inputs(account_id,input_key,payload) VALUES(?,?,?)
+                         ON CONFLICT(account_id,input_key) DO UPDATE SET payload=excluded.payload""",
+                      (account_id,key,self._encode_payload(value)))
+        return value
+
+    def import_wb_finance_inputs(self,account_id,values):
+        with self.db() as c:
+            c.executemany("""INSERT INTO wb_finance_inputs(account_id,input_key,payload) VALUES(?,?,?)
+                             ON CONFLICT(account_id,input_key) DO NOTHING""",
+                          [(account_id,key,self._encode_payload(value)) for key,value in values.items()])
+
+    def reserve_wb_request(self,account_id,endpoint,interval):
+        now=time.time()
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            row=c.execute('SELECT next_at FROM wb_api_limits WHERE account_id=? AND endpoint=?',
+                          (account_id,endpoint)).fetchone()
+            at=max(now,row[0] if row else now)
+            c.execute("""INSERT INTO wb_api_limits VALUES(?,?,?) ON CONFLICT(account_id,endpoint)
+                         DO UPDATE SET next_at=excluded.next_at""",(account_id,endpoint,at+interval))
+        return max(0,at-now)
+
+    def postpone_wb_request(self,account_id,endpoint,seconds):
+        with self.db() as c:
+            c.execute("""INSERT INTO wb_api_limits VALUES(?,?,?) ON CONFLICT(account_id,endpoint)
+                         DO UPDATE SET next_at=MAX(next_at,excluded.next_at)""",
+                      (account_id,endpoint,time.time()+seconds))
+
+    def claim_wb_finance_morning(self,account_id,on):
+        with self.db() as c:
+            return c.execute("INSERT OR IGNORE INTO digitization_morning_attempts(client,day) VALUES(?,?)",
+                             ('wb-finance:'+account_id,str(on))).rowcount==1
+
+    def connected_wb_accounts(self):
+        with self.db() as c:
+            rows=c.execute("""SELECT a.id,a.user_id,a.api_token_ciphertext FROM wb_accounts a JOIN users u ON u.id=a.user_id
+                             WHERE a.connected=1 AND a.api_token_ciphertext IS NOT NULL AND u.is_active=1""").fetchall()
+        return [dict(zip(('id','user_id','api_token_ciphertext'),row)) for row in rows]
 
     def create_user(self,username,password_hash,role='user'):
         user_id=uuid.uuid4().hex

@@ -38,3 +38,29 @@ test('WB requests stale current-day data after ten minutes and when a date is mi
  assert.equal(wbActivityFresh({...snapshot,end:'2026-12-04'},period,now),false);
  assert.equal(wbActivityFresh(null,period,now),false);
 });
+
+import {readWbLegacyInputs} from './wb-finance-inputs.js';
+
+test('WB browser input migration preserves valid zero values and ignores invalid entries',()=>{
+ const previous=globalThis.localStorage;
+ const values=new Map([
+  ['isk:wb:costs:shop',JSON.stringify({'12|0|123':'0','13|0|456':'35.75','bad':'9','14|0|789':'-1'})],
+  ['isk:wb:daily-expenses:shop',JSON.stringify({'2026-12-05':'10.5','2026-12-04':'-2','wrong':'3'})],
+  ['isk:wb:usn-rate:shop','0'],
+ ]);
+ globalThis.localStorage={getItem:key=>values.get(key)??null};
+ try{
+  const legacy=readWbLegacyInputs('shop');
+  assert.equal(legacy.exists,true);
+  assert.deepEqual(legacy.body,{costs:{'12|0|123':0,'13|0|456':35.75},expenses:{'2026-12-05':10.5,'2026-12-04':-2},tax_rate:0});
+  assert.equal(values.size,3); // Never remove browser data before successful server import.
+  assert.equal(readWbLegacyInputs('another-account').exists,false);
+ }finally{globalThis.localStorage=previous}
+});
+
+test('WB browser input migration handles disabled storage without inventing costs',()=>{
+ const previous=globalThis.localStorage;
+ globalThis.localStorage={getItem:()=>{throw new Error('disabled')}};
+ try{assert.deepEqual(readWbLegacyInputs('shop').body,{costs:{},expenses:{}})}
+ finally{globalThis.localStorage=previous}
+});

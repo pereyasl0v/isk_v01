@@ -17,18 +17,28 @@ ACTIVITY_REFRESH_SECONDS = 600
 
 
 class AnalyticsClient(Wildberries):
-    def __init__(self, token):
+    def __init__(self, token, store=None, account_id=None):
         super().__init__(token)
+        self.store = store
+        self.account_id = account_id
         self.last_request = {}
 
     def fetch(self, url, category, response_type=list, *, body=None, params=None, interval=60):
-        elapsed = monotonic() - self.last_request.get(url, float('-inf'))
-        if elapsed < interval:
-            sleep(interval - elapsed)
+        if self.store:
+            delay = self.store.reserve_wb_request(self.account_id, url, interval)
+        else:
+            delay = interval - (monotonic() - self.last_request.get(url, float('-inf')))
+        if delay > 0:
+            sleep(delay)
         self.last_request[url] = monotonic()
-        return self._request(url, f'Для этого запроса WB нужен доступ «{category}».',
-                             response_type, operation='загрузить аналитику', body=body,
-                             params=params, allow_empty=True)
+        try:
+            return self._request(url, f'Для этого запроса WB нужен доступ «{category}».',
+                                 response_type, operation='загрузить аналитику', body=body,
+                                 params=params, allow_empty=True)
+        except WildberriesApiError as exc:
+            if self.store and exc.status_code == 429:
+                self.store.postpone_wb_request(self.account_id, url, exc.retry_after)
+            raise
 
     def finance(self, start, end):
         period = {'dateFrom': str(start), 'dateTo': str(end), 'period': 'daily'}
@@ -54,6 +64,8 @@ class AnalyticsClient(Wildberries):
                 if next_cursor <= cursor:
                     raise WildberriesApiError('WB повторил страницу финансового отчёта.')
                 cursor = next_cursor
+                if len(batch) < PAGE_SIZE:
+                    break
         result = summarize_finance(reports, details)
         by_day = defaultdict(list)
         report_days = {}
@@ -266,10 +278,10 @@ class SyncJobs:
         with self.lock:
             return self.status.get(account_id, {'running': False})
 
-    def run(self, store, account_id, token, kind, start, end, incremental=False):
+    def run(self, store, account_id, token, kind, start, end, incremental=False, finance_days=None):
         error = None
         try:
-            api = AnalyticsClient(token)
+            api = AnalyticsClient(token, store, account_id)
             if kind == 'stocks':
                 payload = api.stocks()
                 previous = store.latest(f'wb:{account_id}', 'wb_stocks') or {}
@@ -280,14 +292,24 @@ class SyncJobs:
                 previous = store.latest(f'wb:{account_id}', 'wb_activity')
                 payload = refresh_activity(api, previous, start, end, incremental)
                 payload.update(start=str(start), end=str(end))
+            elif kind == 'finance':
+                from .wb_finance import sync_finance
+                sync_finance(store, account_id, api, start, end, targets=finance_days)
+                return
             else:
                 payload = getattr(api, kind)(start, end)
                 payload.update(start=str(start), end=str(end))
             store.save(f'wb:{account_id}', f'wb_{kind}', payload)
         except WildberriesApiError as exc:
             error = str(exc)
+            if kind == 'finance':
+                from .wb_finance import record_failure
+                record_failure(store, account_id, exc)
         except Exception:
             error = 'Не удалось обработать ответ WB или сохранить данные.'
+            if kind == 'finance':
+                from .wb_finance import record_failure
+                record_failure(store, account_id, WildberriesApiError(error))
         finally:
             with self.lock:
                 self.status[account_id] = {'running': False, 'error': error}
