@@ -51,7 +51,7 @@ function WbOverview({activity, stocks, period, days, setDays, busy, Table, Card,
    inv={{products}} period={days} setPeriod={setDays} chartWindow={chartWindow}
    externalRefresh showOrderRevenue={false} periodBusy={busy}
    sku={sku} setSku={setSku} selectedRange={selectedRange} setSelectedRange={setSelectedRange}/>
-  <div className="mt-5"><MarketplaceHistory title="История заказов Wildberries" entries={history} Table={Table}
+  <div className="mt-5"><MarketplaceHistory title="История заказов" entries={history} Table={Table}
    resetKey={[range.from,range.to,sku].join(':')} totalLabel="Заказы" summaryOptions={wbHistorySummary}
    statusLabel={wbOrderStatusLabel} searchPlaceholder="Номер заказа"
    schemeLabel="Модель продаж" allSchemesLabel="FBW и FBS" schemes={[["FBW","Только FBW"],["FBS","Только FBS"],["unknown","Модель не указана"]]}

@@ -384,7 +384,7 @@ function History({chartWindow,sku,inv}){
  const rows=postings.map(p=>({...p,scheme:String(p.scheme||'FBO').toUpperCase(),event_date:p.created_at||p.in_process_at,
   units:(p.products||[]).reduce((sum,row)=>sum+Number(row.quantity||0),0),
   items:(p.products||[]).map(row=>`${row.offer_id||row.sku} × ${row.quantity}`).join('; ')}));
- return <MarketplaceHistory title="История отправлений Ozon" entries={rows} Table={Table}
+ return <MarketplaceHistory title="История отправлений" entries={rows} Table={Table}
   resetKey={[chartWindow.from,chartWindow.to,sku].join(':')} statusLabel={statusLabel}
   schemeLabel="Схема отправления" allSchemesLabel="FBO и FBS" schemes={[["FBO","Только FBO"],["FBS","Только FBS"]]}
   footnote="Диаграмма считает отправления, а не единицы товара. Отменённые отправления также включены. «Другие статусы» — ожидающие упаковки, отгрузки и прочие состояния."
