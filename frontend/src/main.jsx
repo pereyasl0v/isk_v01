@@ -1,3 +1,4 @@
+import useMobileNavigation from './useMobileNavigation';
 import {accountLabel} from './account-label.mjs';
 import OverviewGreeting from './OverviewGreeting';
 import AccountSwitcher from './AccountSwitcher';
@@ -749,17 +750,8 @@ function ozonCabinetId(auth){
  return cabinet?.marketplace==='ozon'?cabinet.id:null;
 }
 function AppNavigation({items,username,onLogout}){
- const dialog=useRef(null);
- const trigger=useRef(null);
  const location=useLocation();
- const [open,setOpen]=useState(false);
- useEffect(()=>{dialog.current?.close()},[location.key]);
- useEffect(()=>{
-  const mobile=window.matchMedia('(max-width: 760px)');
-  const closeOnDesktop=event=>{if(!event.matches)dialog.current?.close()};
-  mobile.addEventListener('change',closeOnDesktop);
-  return()=>mobile.removeEventListener('change',closeOnDesktop);
- },[]);
+ const {dialog,trigger,open,openMenu,closeMenu,onClose}=useMobileNavigation(location.key);
  const renderLinks=onSelect=>items.map(([label,links])=>
   <div key={label} className="app-nav-group" role="group" aria-label={label}>
    <div className="app-nav-group-title" aria-hidden="true">{label}</div>
@@ -775,21 +767,21 @@ function AppNavigation({items,username,onLogout}){
   </aside>
   <div className="mobile-app-bar">
    <button type="button" ref={trigger} className="mobile-menu-button" aria-haspopup="dialog" aria-controls="mobile-navigation"
-    aria-expanded={open} onClick={()=>{dialog.current.showModal();setOpen(true)}}><Menu size={21}/> Меню</button>
+    aria-expanded={open} onClick={openMenu}><Menu size={21}/> Меню</button>
    <div className="mobile-brand"><Boxes size={19} aria-hidden="true"/> ИСК</div>
   </div>
   <dialog id="mobile-navigation" className="mobile-navigation" ref={dialog} aria-labelledby="mobile-navigation-title"
-   onClick={event=>{if(event.target===event.currentTarget)dialog.current.close()}}
-   onClose={()=>{setOpen(false);trigger.current?.focus({preventScroll:true})}}>
+   onClick={event=>{if(event.target===event.currentTarget)closeMenu()}}
+   onCancel={event=>{event.preventDefault();closeMenu()}} onClose={onClose}>
    <div className="mobile-navigation-content">
     <div className="mobile-navigation-heading">
      <h2 id="mobile-navigation-title">Разделы ИСК</h2>
-     <button type="button" autoFocus aria-label="Закрыть меню" onClick={()=>dialog.current.close()}><X size={21}/></button>
+     <button type="button" autoFocus aria-label="Закрыть меню" onClick={()=>closeMenu()}><X size={21}/></button>
     </div>
-    <nav aria-label="Разделы ИСК">{renderLinks(()=>dialog.current.close())}</nav>
+    <nav aria-label="Разделы ИСК">{renderLinks(()=>closeMenu())}</nav>
     <div className="mobile-navigation-footer">
      <span>{username}</span>
-     <button type="button" className="logout-button" onClick={()=>{dialog.current.close();onLogout()}}><LogOut size={16}/> Выйти</button>
+     <button type="button" className="logout-button" onClick={()=>{closeMenu({immediate:true});onLogout()}}><LogOut size={16}/> Выйти</button>
     </div>
    </div>
   </dialog>

@@ -421,3 +421,15 @@
  .warehouse-mobile-sorting{display:flex;flex-wrap:wrap;gap:10px 18px;padding:0 0 14px;color:#607267;font-size:12px}
  .warehouse-mobile-sorting .warehouse-sort-button{flex-basis:40px;width:40px;height:40px;border-radius:10px}
 }
+
+@media(max-width:760px){
+ html,body{overscroll-behavior-x:none}
+ .mobile-navigation{will-change:transform;touch-action:pan-y pinch-zoom}
+ .mobile-navigation[open]::backdrop{animation:mobile-menu-backdrop-in 230ms ease both}
+ .mobile-navigation[data-closing="true"]::backdrop{animation:mobile-menu-backdrop-out 180ms ease both}
+}
+@keyframes mobile-menu-backdrop-in{from{background:#162f2500}to{background:#162f25a8}}
+@keyframes mobile-menu-backdrop-out{from{background:#162f25a8}to{background:#162f2500}}
+@media(prefers-reduced-motion:reduce){
+ .mobile-navigation[open]::backdrop,.mobile-navigation[data-closing="true"]::backdrop{animation:none}
+}
