@@ -1,3 +1,5 @@
+import MarketplaceHistory from './MarketplaceHistory';
+import {wbOrderHistory,wbOrderStatusLabel,wbHistorySummary,wbOrderDate} from './wb-order-history.mjs';
 import OverviewHeader from './OverviewHeader';
 import Finance from './WbFinance';
 import {getDigitizationPeriod} from './digitization-period.mjs';
@@ -35,9 +37,7 @@ function WbOverview({activity, stocks, period, days, setDays, busy, Table, Card,
  const itemRows = activity?.by_item || [];
  const chartWindow = {points:visible.map(point),from:visible[0]?.date,to:visible.at(-1)?.date};
  const range = salesSelectionWindow(chartWindow, selectedRange);
- const selected = new Map(itemRows.filter(row=>row.nmId===sku).map(row=>[row.date,row]));
- const history = visible.filter(row=>row.date>=range.from&&row.date<=range.to)
-  .map(row=>sku==='all'?row:selected.get(row.date)||{date:row.date,orders:0,sales:0,returns:0});
+ const history=wbOrderHistory(activity,range,sku,stocks?.products);
  const stockRows = stocks?.rows || [];
  const total = (filter,key)=>stocks ? stockRows.filter(filter).reduce((sum,row)=>sum+row[key],0) : null;
  return <>
@@ -51,12 +51,13 @@ function WbOverview({activity, stocks, period, days, setDays, busy, Table, Card,
    inv={{products}} period={days} setPeriod={setDays} chartWindow={chartWindow}
    externalRefresh showOrderRevenue={false} periodBusy={busy}
    sku={sku} setSku={setSku} selectedRange={selectedRange} setSelectedRange={setSelectedRange}/>
-  <section className="panel mt-5">
-   <div className="panel-title"><h3>Заказы, продажи и возвраты по дням</h3></div>
-   <Table rows={history} columns={[
-    ['date','Дата'],['orders','Заказы без отмен',number],['sales','Продажи',number],['returns','Возвраты',number],
-   ]}/>
-  </section>
+  <div className="mt-5"><MarketplaceHistory title="История заказов Wildberries" entries={history} Table={Table}
+   resetKey={[range.from,range.to,sku].join(':')} totalLabel="Заказы" summaryOptions={wbHistorySummary}
+   statusLabel={wbOrderStatusLabel} searchPlaceholder="Номер заказа"
+   schemeLabel="Модель продаж" allSchemesLabel="FBW и FBS" schemes={[["FBW","Только FBW"],["FBS","Только FBS"],["unknown","Модель не указана"]]}
+   warning={!Array.isArray(activity?.history_orders)?'Детали заказов появятся после обновления истории WB.':null}
+   footnote="Статистика считает позиции заказов WB по SRID, включая отменённые. Период отбирается по дате создания заказа. Выкуп и возврат определяются по доступной статистике WB; подробные статусы доставки этот источник не сообщает."
+   columns={[["scheme","Модель",v=>v==='unknown'?'—':v],["number","Заказ"],["event_date","Создан",wbOrderDate],["status","Статус",wbOrderStatusLabel],["warehouse_name","Склад",v=>v||'—'],["items","Состав"],["units","Единиц",number]]}/></div>
  </>;
 }
 
@@ -183,7 +184,7 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
   const now=new Date();
   const dates=wbOverviewPeriod(days,now);
   setPeriod(previous=>previous.from===dates.from&&previous.to===dates.to?previous:dates);
-  if(wbActivityFresh(data?.activity,dates,now)||now.getTime()-lastAutomaticAttempt.current<WB_ACTIVITY_REFRESH_MS)return;
+  if((wbActivityFresh(data?.activity,dates,now)&&Array.isArray(data?.activity?.history_orders))||now.getTime()-lastAutomaticAttempt.current<WB_ACTIVITY_REFRESH_MS)return;
   lastAutomaticAttempt.current=now.getTime();
   sync('activity',dates,true);
  };
@@ -196,12 +197,12 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
   };
   const dates=wbOverviewPeriod(days);
   const age=Date.now()-Date.parse(data.activity?.at);
-  const delay=wbActivityFresh(data.activity,dates)?Math.max(0,WB_ACTIVITY_REFRESH_MS-age):0;
+  const delay=wbActivityFresh(data.activity,dates)&&Array.isArray(data.activity?.history_orders)?Math.max(0,WB_ACTIVITY_REFRESH_MS-age):0;
   timer=setTimeout(check,delay);
   const visible=()=>{if(!document.hidden)overviewRefresh.current();};
   document.addEventListener('visibilitychange',visible);
   return()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',visible);};
- },[section,Boolean(data),data?.activity?.at,running,days]);
+ },[section,Boolean(data),data?.activity?.at,Array.isArray(data?.activity?.history_orders),running,days]);
 
  const activeData = data?.activity;
  const lock = busy || running;

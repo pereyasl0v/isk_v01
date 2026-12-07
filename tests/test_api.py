@@ -126,6 +126,24 @@ class AuthApiTests(unittest.TestCase):
             time.sleep(.01)
         self.fail('Background job did not finish')
 
+    def test_wb_history_details_backfill_once_then_use_fresh_cache(self):
+        account_id=self.connect_wb()['account_id']
+        day=main.wb_analytics.today().isoformat()
+        base={'start':day,'end':day,'days':[{'date':day,'orders':0,'sales':0,'returns':0}],
+              'by_item':[],'articles':{},'demand_by_day':[],'demand':[]}
+        main.store.save('wb:'+account_id,'wb_activity',base)
+        detailed={**base,'history_orders':[],'history_sales':[]}
+        body={'section':'activity','date_from':day,'date_to':day,'refresh_if_stale':True}
+        with patch.object(main.wb_analytics.AnalyticsClient,'activity',return_value=detailed) as activity:
+            first=self.client.post(f'/api/wb/accounts/{account_id}/analytics/sync',headers=HEAD,json=body)
+            self.assertEqual(first.status_code,200,first.text)
+            self.assertTrue(first.json()['started'])
+            second=self.client.post(f'/api/wb/accounts/{account_id}/analytics/sync',headers=HEAD,json=body)
+            self.assertEqual(second.status_code,200,second.text)
+            self.assertFalse(second.json()['started'])
+            activity.assert_called_once()
+        self.assertIn('history_orders',main.store.latest('wb:'+account_id,'wb_activity'))
+
     def test_removed_slot_monitoring_endpoints_are_unavailable(self):
         account_id=self.connect_wb()['account_id']
         base=f'/api/wb/accounts/{account_id}'

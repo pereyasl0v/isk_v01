@@ -23,13 +23,13 @@ export function postingStatusGroup(posting){
  return 'other';
 }
 
-export function shipmentStatusSummary(postings){
+export function shipmentStatusSummary(postings,{types=TYPES,classify=postingStatusGroup,previewCount=3}={}){
  const rows=Array.isArray(postings)?postings:[];
- const totals={delivering:0,delivered:0,cancelled:0,other:0};
+ const totals=Object.fromEntries(types.map(type=>[type.key,0]));
  let units=0,cancelledUnits=0;
  for(const posting of rows){
-  const group=postingStatusGroup(posting);
-  totals[group]++;
+  const group=classify(posting);
+  if(group in totals)totals[group]++;
   const quantity=(Array.isArray(posting?.products)?posting.products:[])
    .reduce((sum,item)=>{
     const n=Number(item?.quantity);
@@ -39,7 +39,7 @@ export function shipmentStatusSummary(postings){
   if(group==='cancelled')cancelledUnits+=quantity;
  }
  const total=rows.length;
- const items=TYPES.map(type=>({
+ const items=types.map(type=>({
   ...type,count:totals[type.key],percentage:total?totals[type.key]/total*100:0
  }));
  let offset=0;
@@ -54,7 +54,7 @@ export function shipmentStatusSummary(postings){
   cancelledUnits,
   cancelledPostings:totals.cancelled,
   items,
-  preview:items.slice(0,3),
+  preview:items.slice(0,previewCount),
   gradient:stops.length?'conic-gradient('+stops.join(', ')+')':'#e7ece9'
  };
 }

@@ -81,10 +81,39 @@ test('history removes stray brace and duplicate counts, shows page-only footer a
  assert.ok(history);
  assert.doesNotMatch(history,/history-quantity-summary|history-cancelled-units/);
  assert.doesNotMatch(history,/<h3>История отправлений Ozon<\/h3>\s*\}/);
- assert.match(history,/showPaginationSummary="pages"/);
+ assert.match(readFileSync(new URL('./MarketplaceHistory.jsx',import.meta.url),'utf8'),/showPaginationSummary="pages"/);
  assert.match(code,/showPaginationSummary==='pages'\?<span aria-live="polite">Страница \{safe\+1\} из \{pages\}<\/span>/);
  assert.match(code,/showPaginationSummary&&<span>\{num\(rows.length\)\} строк/);
  assert.match(code,/onClick=\{\(\)=>setPage\(safe-1\)\}>Назад/);
  assert.match(code,/onClick=\{\(\)=>setPage\(safe\+1\)\}>Далее/);
  assert.match(code,/Promise\.all\(\[api\('\/sales'\),api\('\/history'\)\]\)/);
+});
+
+import {wbOrderHistory,wbHistorySummary,wbOrderDate} from './wb-order-history.mjs';
+
+test('WB history counts distinct order positions with actual statuses and filters by creation date/product',()=>{
+ const order=(id,sku='10')=>({id,sku,number:'Заказ '+id,date:'2026-12-05T12:00:00',model:'FBW',quantity:1,article:'Товар'});
+ const activity={history_orders:[order('a'),order('b'),{...order('c'),cancelled:true},order('d'),order('e','20'),{...order('old'),date:'2026-11-30T00:00:00'}],
+  history_sales:[{order_id:'b',status:'sold'},{order_id:'d',status:'returned'}]};
+ const rows=wbOrderHistory(activity,{from:'2026-12-01',to:'2026-12-07'},'10',{'10':'Заколка'});
+ assert.equal(rows.length,4);
+ assert.equal(rows.find(row=>row.id==='a').status,'ordered');
+ assert.equal(rows.find(row=>row.id==='b').status,'sold');
+ assert.equal(rows.find(row=>row.id==='c').status,'cancelled');
+ assert.equal(rows.find(row=>row.id==='d').status,'returned');
+ assert.ok(rows.every(row=>row.items==='Заколка × 1'));
+ const summary=shipmentStatusSummary(rows,wbHistorySummary);
+ assert.equal(summary.total,4);
+ assert.deepEqual(summary.items.map(row=>row.count),[1,1,1,1]);
+ assert.equal(summary.items.reduce((sum,row)=>sum+row.percentage,0),100);
+ assert.equal(summary.units,4);
+ assert.equal(wbOrderHistory(activity,{from:'2026-12-06',to:'2026-12-07'}).length,0);
+ assert.deepEqual(wbOrderHistory(null,{from:'2026-12-01',to:'2026-12-07'}),[]);
+});
+
+test('WB history dates without an offset are interpreted as Moscow time, including fractions',()=>{
+ assert.match(wbOrderDate('2026-12-05T12:30:45'),/12:30:45/);
+ assert.match(wbOrderDate('2026-12-05T12:30:45.123'),/12:30:45/);
+ assert.match(wbOrderDate('2026-12-05T09:30:45Z'),/12:30:45/);
+ assert.equal(wbOrderDate('invalid'),'—');
 });

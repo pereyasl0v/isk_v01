@@ -136,6 +136,8 @@ class AnalyticsClient(Wildberries):
         demand_by_day = defaultdict(int)
         by_item = defaultdict(lambda: {'orders': 0, 'sales': 0, 'returns': 0})
         articles = {}
+        history_orders = {}
+        history_sales = {}
         for endpoint, identity in (('orders', 'srid'), ('sales', 'saleID')):
             cursor = f'{start}T00:00:00'
             unique = {}
@@ -153,6 +155,24 @@ class AnalyticsClient(Wildberries):
                     raise WildberriesApiError('WB повторил страницу оперативной статистики.')
                 cursor = next_cursor
             for row in unique.values():
+                if endpoint == 'orders':
+                    order_id = str(row['srid'])
+                    history_orders[order_id] = {
+                        'id': order_id, 'number': str(row.get('gNumber') or order_id),
+                        'date': str(row['date']), 'changed_at': str(row['lastChangeDate']),
+                        'sku': str(row['nmId']), 'article': str(row.get('supplierArticle') or ''),
+                        'barcode': str(row.get('barcode') or ''), 'size': str(row.get('techSize') or ''),
+                        'warehouse': str(row.get('warehouseName') or ''),
+                        'model': {'Склад WB':'FBW','Склад продавца':'FBS'}.get(row.get('warehouseType')),
+                        'cancelled': bool(row.get('isCancel')), 'quantity': 1,
+                    }
+                elif row.get('srid') and str(row['saleID']).startswith(('S', 'R')):
+                    order_id = str(row['srid'])
+                    event = {'order_id': order_id, 'sale_id': str(row['saleID']),
+                             'status': 'returned' if str(row['saleID']).startswith('R') else 'sold',
+                             'date': str(row['date']), 'changed_at': str(row['lastChangeDate'])}
+                    if sale_event_key(event) >= sale_event_key(history_sales.get(order_id, {})):
+                        history_sales[order_id] = event
                 day = row['date'][:10]
                 if not str(start) <= day <= str(end):
                     continue
@@ -180,6 +200,8 @@ class AnalyticsClient(Wildberries):
                 'by_item': [{'nmId': item, 'date': day, **counts}
                             for (item, day), counts in sorted(by_item.items())],
                 'articles': articles,
+                'history_orders': list(history_orders.values()),
+                'history_sales': list(history_sales.values()),
                 'demand_by_day': [{'nmId': item, 'model': model, 'date': day, 'orders': count}
                                   for (item, model, day), count in demand_by_day.items()],
                 'demand': [{'nmId': item, 'model': model, 'orders': count}
@@ -237,6 +259,25 @@ def activity_fresh(previous, start, end, now=None):
     return 0 <= age < ACTIVITY_REFRESH_SECONDS
 
 
+def sale_event_key(row):
+    return (row.get('date', ''), row.get('changed_at', ''), row.get('status') == 'returned', row.get('sale_id', ''))
+
+
+def merge_activity_history(previous, recent, start, end):
+    orders = {}
+    for row in previous.get('history_orders', []) + recent.get('history_orders', []):
+        if row.get('changed_at', '') >= orders.get(row['id'], {}).get('changed_at', ''):
+            orders[row['id']] = row
+    orders = {key: row for key, row in orders.items() if str(start) <= row['date'][:10] <= str(end)}
+    sales = {}
+    for row in previous.get('history_sales', []) + recent.get('history_sales', []):
+        key = row['order_id']
+        if key in orders and sale_event_key(row) >= sale_event_key(sales.get(key, {})):
+            sales[key] = row
+    return {'history_orders': sorted(orders.values(), key=lambda row: (row['date'], row['id']), reverse=True),
+            'history_sales': list(sales.values())}
+
+
 def refresh_activity(api, previous, start, end, incremental):
     recent_start = max(start, today() - timedelta(days=1))
     historical_days = {
@@ -244,8 +285,11 @@ def refresh_activity(api, previous, start, end, incremental):
     }
     cached_days = {row['date'] for row in (previous or {}).get('days', [])}
     if (not incremental or end != today() or not previous or 'demand_by_day' not in previous
+            or 'history_orders' not in previous
             or not historical_days.issubset(cached_days)):
-        return api.activity(start, end)
+        result = api.activity(start, end)
+        result.update(merge_activity_history({}, result, start, end))
+        return result
     recent = api.activity(recent_start, end)
     result = {'articles': {**previous.get('articles', {}), **recent.get('articles', {})}}
     for field in ('days', 'by_item', 'demand_by_day'):
@@ -259,6 +303,7 @@ def refresh_activity(api, previous, start, end, incremental):
         demand[(row['nmId'], row['model'])] += row['orders']
     result['demand'] = [{'nmId': item, 'model': model, 'orders': count}
                         for (item, model), count in sorted(demand.items())]
+    result.update(merge_activity_history(previous, recent, start, end))
     return result
 
 

@@ -1,3 +1,4 @@
+import MarketplaceHistory from './MarketplaceHistory';
 import useMobileNavigation from './useMobileNavigation';
 import {accountLabel} from './account-label.mjs';
 import OverviewGreeting from './OverviewGreeting';
@@ -19,7 +20,6 @@ import OverviewHeader from './OverviewHeader';
 import WbAnalytics from './WbAnalytics';
 import {statusLabel,roleLabel,groupStocks} from './presentation';
 import {salesChartWindow,salesRangeTotals,salesTickIndexes,salesSelectionWindow,postingsForSalesSelection} from './sales-chart-range.mjs';
-import {shipmentStatusSummary} from './shipment-status-summary.mjs';
 import OzonRetryStatus from './OzonRetryStatus';
 import {isOzonRetryWaiting} from './ozon-retry-status.mjs';
 import {statePollDelay,keepUnchangedState} from './state-polling.mjs';
@@ -82,7 +82,7 @@ function SalesHistoryChart({data,state,act,inv,period,setPeriod,chartWindow,sku,
  useEffect(()=>{
   if(!selectedRange)return;
   const clearOutside=event=>{
-   if(!plotRef.current?.contains(event.target))setSelectedRange(null);
+   if(!plotRef.current?.contains(event.target)&&!event.target.closest?.('.marketplace-history'))setSelectedRange(null);
   };
   document.addEventListener('pointerdown',clearOutside);
   return()=>document.removeEventListener('pointerdown',clearOutside);
@@ -380,65 +380,16 @@ function Stocks(){
 
 function History({chartWindow,sku,inv}){
  const {hist}=useApp();
- const [q,setQ]=useState('');const [status,setStatus]=useState('');const [scheme,setScheme]=useState('all');
- const [expandedStatuses,setExpandedStatuses]=useState(false);
- useEffect(()=>{
-  setQ('');
-  setStatus('');
-  setScheme('all');
- },[chartWindow.from,chartWindow.to,sku]);
  const postings=postingsForSalesSelection(hist?.postings||[],chartWindow,sku,inv?.products||[]);
- const scoped=postings.filter(p=>scheme==='all'||String(p.scheme||'FBO').toUpperCase()===scheme);
- const rows=scoped.filter(p=>String(p.number||'').includes(q)&&(!status||p.status===status)).map(p=>({
-  ...p,scheme:p.scheme||'FBO',event_date:p.created_at||p.in_process_at,
-  units:(p.products||[]).reduce((n,r)=>n+Number(r.quantity||0),0),
-  items:(p.products||[]).map(r=>`${r.offer_id||r.sku} × ${r.quantity}`).join('; ')
- }));
- const summary=shipmentStatusSummary(scoped);
- const statuses=[...new Set(scoped.map(p=>p.status).filter(Boolean))].sort();
- return <section className="panel">
-  <div className="history-overview-header">
-   <div className="history-overview-title">
-    <h3>История отправлений Ozon</h3>
-   </div>
-   <aside className="history-status-preview" aria-label="Статусы отправлений за выбранный период">
-    <div className="history-status-figures">
-     {summary.preview.map(item=><div className="history-status-figure" key={item.key}>
-      <span><i aria-hidden="true" style={{backgroundColor:item.color}}/>{item.label}</span>
-      <strong>{num(item.count)}</strong>
-     </div>)}
-    </div>
-    <button type="button" className="history-status-toggle"
-     onClick={()=>setExpandedStatuses(value=>!value)}
-     aria-expanded={expandedStatuses} aria-controls="history-status-expanded"
-     title={expandedStatuses?'Свернуть диаграмму':'Развернуть диаграмму статусов'}>
-     <span className="history-status-ring" style={{background:summary.gradient}} aria-hidden="true"><span>{num(summary.total)}</span></span>
-     <span className="history-status-toggle-label">{expandedStatuses?'Свернуть':'Отправления'} <BarChart3 size={14}/></span>
-    </button>
-   </aside>
-  </div>
-  {expandedStatuses&&<section className="history-status-expanded" id="history-status-expanded" aria-label="Подробная диаграмма статусов">
-   <div className="history-status-expanded-heading">
-    <div><strong>Распределение статусов</strong></div>
-    <span>Всего: {num(summary.total)}</span>
-   </div>
-   <div className="history-status-bars">
-    {summary.items.map(item=><div className="history-status-bar-row" key={item.key}>
-     <span className="history-status-bar-label"><i aria-hidden="true" style={{backgroundColor:item.color}}/>{item.label}</span>
-     <div className="history-status-bar-track" aria-hidden="true"><div style={{width:item.percentage+'%',backgroundColor:item.color}}/></div>
-     <span className="history-status-bar-value">{num(item.count)} <small>({item.percentage.toFixed(1)}%)</small></span>
-    </div>)}
-   </div>
-   <p className="history-status-footnote">Диаграмма считает отправления, а не единицы товара. Отменённые отправления также включены. «Другие статусы» — ожидающие упаковки, отгрузки и прочие состояния.</p>
-  </section>}
-  {hist?.errors?.length>0&&<Notice>Не все данные удалось обновить: {hist.errors.join('; ')}. Ранее сохранённая история оставлена.</Notice>}
-  <div className="filters">
-   <Filter value={q} set={setQ} placeholder="Номер отправления"/>
-   <select aria-label="Схема отправления" value={scheme} onChange={e=>{setScheme(e.target.value);setStatus('');}}><option value="all">FBO и FBS</option><option value="FBO">Только FBO</option><option value="FBS">Только FBS</option></select>
-   <select aria-label="Статус" value={status} onChange={e=>setStatus(e.target.value)}><option value="">Все статусы</option>{statuses.map(value=><option key={value} value={value}>{statusLabel(value)}</option>)}</select>
-  </div>
-  <div className="fbo-history-table"><Table key={chartWindow.from+':'+chartWindow.to+':'+sku} label="История отправлений Ozon" rows={rows} pageSize={8} showPaginationSummary="pages" columns={[["scheme","Схема",v=>v],["number","Отправление"],["event_date","Создано / обработка",v=>date(v)],["status","Статус",statusLabel],["substatus","Подстатус",v=>v||'—'],["warehouse_name","Склад",v=>v||'—'],["items","Состав"],["units","Единиц",num]]}/></div>
- </section>
+ const rows=postings.map(p=>({...p,scheme:String(p.scheme||'FBO').toUpperCase(),event_date:p.created_at||p.in_process_at,
+  units:(p.products||[]).reduce((sum,row)=>sum+Number(row.quantity||0),0),
+  items:(p.products||[]).map(row=>`${row.offer_id||row.sku} × ${row.quantity}`).join('; ')}));
+ return <MarketplaceHistory title="История отправлений Ozon" entries={rows} Table={Table}
+  resetKey={[chartWindow.from,chartWindow.to,sku].join(':')} statusLabel={statusLabel}
+  schemeLabel="Схема отправления" allSchemesLabel="FBO и FBS" schemes={[["FBO","Только FBO"],["FBS","Только FBS"]]}
+  footnote="Диаграмма считает отправления, а не единицы товара. Отменённые отправления также включены. «Другие статусы» — ожидающие упаковки, отгрузки и прочие состояния."
+  warning={hist?.errors?.length>0?'Не все данные удалось обновить: '+hist.errors.join('; ')+'. Ранее сохранённая история оставлена.':null}
+  columns={[["scheme","Схема",v=>v],["number","Отправление"],["event_date","Создано / обработка",v=>date(v)],["status","Статус",statusLabel],["substatus","Подстатус",v=>v||'—'],["warehouse_name","Склад",v=>v||'—'],["items","Состав"],["units","Единиц",num]]}/>;
 }
 function LoginScreen({onSuccess}){
  const [username,setUsername]=useState('');const [password,setPassword]=useState('');
