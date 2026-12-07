@@ -1,10 +1,10 @@
 import Finance from './WbFinance';
 import {getDigitizationPeriod} from './digitization-period.mjs';
-import DateRangeFields from './DateRangeFields';
+import DigitizationPeriodPicker from './DigitizationPeriodPicker';
 import WbSupplyPlan from './WbSupplyPlan';
 import StockInventoryLayout from './StockInventoryLayout';
 import {DigitizationPage, DigitizationPeriodCard} from './DigitizationLayout';
-import {useEffect, useRef, useState} from 'react';
+import {useCallback, useEffect, useRef, useState} from 'react';
 import {Boxes, CircleCheck, Database, Package, RefreshCw, Truck, Warehouse} from 'lucide-react';
 import {WB_ACTIVITY_REFRESH_MS, wbActivityFresh, wbOverviewPeriod} from './wb-overview-period.mjs';
 import {salesSelectionWindow} from './sales-chart-range.mjs';
@@ -171,6 +171,12 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
   return()=>{live=false;clearTimeout(timer)};
  },[section,accountId,period.from,period.to,running,financeReload]);
 
+ const loadCalendarMissing=useCallback(async({from,to})=>{
+  const q=new URLSearchParams({date_from:from,date_to:to});
+  const data=await api('/wb/accounts/'+accountId+'/finance?'+q);
+  return [...(data.cache?.missing_days||[]),...(data.cache?.pending_days||[])];
+ },[accountId,api]);
+
  overviewRefresh.current = () => {
   if(document.hidden||busy||running)return;
   const now=new Date();
@@ -216,11 +222,10 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
     <span>Внутренняя БД: {cache.available_days} из {cache.requested_days} дн.</span>
     {finance.at&&<small>обновлено {new Date(finance.at).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})}</small>}
    </div>}>
-   <div className="date-range-actions">
-    <DateRangeFields period={period} setPeriod={setPeriod} fromLabel="Начало периода" toLabel="Конец периода"/>
+   <DigitizationPeriodPicker period={period} onChange={setPeriod} initialPreset="month"
+    loadMissingDays={loadCalendarMissing} coverageVersion={String(running)+":"+financeReload}/>
     <button className="primary digitization-refresh" type="button" disabled={lock||!validPeriod||cache?.retry_at>Date.now()/1000}
      onClick={()=>sync('finance')}>Загрузить недостающие дни <RefreshCw size={16}/></button>
-   </div>
   </DigitizationPeriodCard>}>
    <p className="muted mb-3">Сохранённые дни читаются из базы. Новые отчёты загружаются ежедневно в 08:00 по Москве; текущий день доступен в «Обзоре».</p>
    {(error || cache?.error || data?.job?.error) && <p className="notice" role="alert">{error || cache?.error || data.job.error}</p>}
