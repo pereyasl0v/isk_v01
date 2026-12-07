@@ -211,8 +211,6 @@
 
  .account-row, .admin-user-row { flex-wrap: wrap; }
  .account-row > div:first-child, .admin-user-row > div:first-child, .notice, .progress { min-width: 0; overflow-wrap: anywhere; }
- .auth-screen { min-height: 100dvh; padding: 14px; }
- .auth-card { padding: 20px; }
 
  .digitization-range-popover .digitization-calendar-topbar button { width: 44px; height: 44px; }
  .digitization-month-days { grid-auto-rows: 38px; }

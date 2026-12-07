@@ -5,11 +5,6 @@
 .forecast-levels{display:grid;grid-template-columns:1fr 1fr;gap:12px}.forecast-levels button{align-items:flex-start;flex-direction:column;padding:17px 20px;text-align:left}.forecast-levels button span{font-size:11px;font-weight:400;color:#819186}.forecast-levels button.active{border-color:#327756;background:#edf6f0;color:#22583d}.coverage{font-size:12px;font-weight:600;color:#3c7754;white-space:normal}.coverage.danger{color:#ae4b42}.coverage.attention{color:#9c7532}.pooled-metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:20px}.pooled-metrics>div{display:flex;flex-direction:column;gap:12px}.pooled-metrics span{font-size:11px;color:#7b9081}.pooled-metrics strong{font-size:19px;font-weight:600}.pooled-metrics strong .coverage{font-size:17px}.method-help summary{cursor:pointer;font-size:13px;font-weight:600;color:#53755d}.method-help p{font-size:12px;line-height:1.8;color:#738777;margin-top:16px}@media(max-width:720px){.forecast-levels,.pooled-metrics{grid-template-columns:1fr 1fr}.forecast-levels button{padding:12px}.stock-card>summary{flex-wrap:wrap}}
 
 /* Authentication and multi-user account management */
-.auth-screen{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#f3f6f4}
-.auth-card{width:min(100%,440px);background:#fff;border:1px solid #dce6df;border-radius:18px;padding:32px;box-shadow:0 16px 50px #173e2b12}
-.auth-card h1{font-size:25px;font-weight:750;margin:28px 0 6px;color:#21382d}
-.auth-logo{display:flex;align-items:center;gap:12px}.auth-logo>div:last-child{display:flex;flex-direction:column}.auth-logo strong{font-size:21px}.auth-logo span{font-size:11px;color:#75857b}
-.auth-foot{font-size:12px;color:#738178;margin:22px 0 0;text-align:center}
 .header-actions{display:flex;align-items:center;gap:10px}.logout-button{background:transparent;border-color:#d8e0dc;color:#42564a}
 .account-list,.admin-user-list{display:flex;flex-direction:column;gap:9px;margin-top:14px}
 .account-row,.admin-user-row{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid #e1e9e4;border-radius:10px;padding:12px}
@@ -18,7 +13,7 @@
 .connected-label{font-size:11px;color:#16845d}.disconnected-label{font-size:11px;color:#a45b35}
 .account-actions{display:flex;gap:6px;flex-shrink:0}
 .success-note{border:1px solid #b9dfc7;background:#effaf2;color:#23613b;border-radius:9px;padding:12px;font-size:13px}
-@media(max-width:640px){.auth-card{padding:23px}.header-actions{gap:6px}.header-actions .account{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.logout-button{padding:8px}}
+@media(max-width:640px){.header-actions{gap:6px}.header-actions .account{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.logout-button{padding:8px}}
 
 /* FBO lists stay fully visible; only the history pagination changes the displayed page. */
 .fbo-stock-list{max-height:none;overflow:visible;padding-right:0}

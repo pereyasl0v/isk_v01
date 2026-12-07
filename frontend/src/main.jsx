@@ -1,3 +1,5 @@
+import LoginScreen from './LoginScreen';
+import BrandMark from './BrandMark';
 import MarketplaceHistory from './MarketplaceHistory';
 import useMobileNavigation from './useMobileNavigation';
 import {accountLabel} from './account-label.mjs';
@@ -40,7 +42,7 @@ function Notice({children}){return <div className="notice"><AlertCircle size={18
 function Empty({text='Пока нет данных',help='Подключите кабинет и выполните загрузку.'}){return <div className="empty"><Boxes size={34}/><h3>{text}</h3><p>{help}</p></div>}
 function AppLoader(){return <div className="app-loading-screen" role="status" aria-live="polite">
  <div className="app-loading-card">
-  <div className="app-loading-brand"><div className="app-loading-mark"><Boxes size={25}/></div><div><strong>ИСК</strong><span>Интеллектуальная система контроля</span></div></div>
+  <div className="app-loading-brand"><div className="app-loading-mark app-loading-knot"><BrandMark/></div><div><strong>ИСК</strong><span>Интеллектуальная система контроля</span></div></div>
   <div className="app-loading-track"><span/></div>
   <p><span className="modern-loader-ring" aria-hidden="true"/>Подготавливаем рабочее пространство</p>
  </div>
@@ -391,22 +393,6 @@ function History({chartWindow,sku,inv}){
   warning={hist?.errors?.length>0?'Не все данные удалось обновить: '+hist.errors.join('; ')+'. Ранее сохранённая история оставлена.':null}
   columns={[["scheme","Схема",v=>v],["number","Отправление"],["event_date","Создано / обработка",v=>date(v)],["status","Статус",statusLabel],["substatus","Подстатус",v=>v||'—'],["warehouse_name","Склад",v=>v||'—'],["items","Состав"],["units","Единиц",num]]}/>;
 }
-function LoginScreen({onSuccess}){
- const [username,setUsername]=useState('');const [password,setPassword]=useState('');
- const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [initialized,setInitialized]=useState(null);
- useEffect(()=>{api('/auth/status').then(x=>setInitialized(x.initialized)).catch(()=>setInitialized(null))},[]);
- async function submit(e){e.preventDefault();setBusy(true);setError('');try{await api('/auth/login',{username:username.trim(),password});setPassword('');await onSuccess()}catch(err){setError(err.message)}finally{setBusy(false)}}
- return <div className="auth-screen"><form className="auth-card" onSubmit={submit}>
-  <div className="auth-logo"><div className="brand-icon"><Boxes size={26}/></div><div><strong>ИСК</strong><span>Интеллектуальная система контроля</span></div></div>
-  <h1>Вход в систему</h1><p className="muted">Введите учётные данные, выданные администратором.</p>
-  {error&&<div className="notice" role="alert">{error}</div>}
-  <label className="field">Логин<input autoComplete="username" required minLength={3} maxLength={32} value={username} onChange={e=>setUsername(e.target.value)}/></label>
-  <label className="field mt-4">Пароль<input type="password" autoComplete="current-password" required minLength={12} value={password} onChange={e=>setPassword(e.target.value)}/></label>
-  <button className="primary mt-5 w-full" disabled={busy}>{busy?'Входим…':'Войти'}<ArrowRight size={16}/></button>
-  {initialized===false&&<div className="notice mt-4">Первый администратор ещё не создан. На сервере выполните: <code>docker compose exec isk python -m backend.admin create-admin --username admin</code></div>}
-  <p className="auth-foot">Регистрация открыта только администраторам. Сессия действует 30 дней.</p>
- </form></div>
-}
 function Connection(){
  const {state,me,reload,setError}=useApp();
  const navigate=useNavigate();
@@ -712,7 +698,7 @@ function AppNavigation({items,username,onLogout,mobileActions}){
   </div>);
  return <>
   <aside className="sidebar">
-   <div className="brand"><div className="brand-icon"><Boxes size={25}/></div><div className="isk-brand">ИСК</div></div>
+   <div className="brand"><div className="brand-icon brand-icon-knot"><BrandMark/></div><div className="isk-brand">ИСК</div></div>
    <nav aria-label="Разделы ИСК">{renderLinks()}</nav>
    <div className="sidebar-footer"><span className="status-dot"/>{username}</div>
   </aside>
@@ -853,7 +839,7 @@ function App(){
  }
  async function logout(){try{await api('/auth/logout',{})}finally{setMe(null);clearData()}}
  if(!authChecked||loading)return <AppLoader/>;
- if(!me)return <LoginScreen onSuccess={reload}/>;
+ if(!me)return <LoginScreen api={api} onSuccess={reload}/>;
  const generalLinks=me.user.role==='admin'?[...sharedNav,adminNav]:sharedNav;
  const wbId=cabinet?.marketplace==='wb'?cabinet.id:null;
  const marketplaceNav=ozonId?[['Ozon',ozonNav]]:wbId?
