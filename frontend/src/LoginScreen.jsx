@@ -1,14 +1,26 @@
-import {useEffect,useState} from 'react';
-import {ArrowRight,Eye,EyeOff,LockKeyhole} from 'lucide-react';
+import {useState} from 'react';
+import {ArrowRight,Eye,EyeOff,LayoutDashboard,BarChart3,Warehouse,Calculator,Barcode,Truck} from 'lucide-react';
 import BrandMark from './BrandMark';
-import LoginArtwork from './LoginArtwork';
 import './login.css';
+
+const sections=[
+ [LayoutDashboard,'Обзор'],[BarChart3,'Оцифровка'],[Warehouse,'Остатки'],
+ [Calculator,'Прогноз пополнения'],[Barcode,'Штрихкоды'],[Calculator,'Расчёты'],[Truck,'Поставки'],
+];
+function SectionIcons({compact=false}){
+ return <ul className={'login-section-icons'+(compact?' login-section-icons-compact':'')} aria-label="Разделы ИСК">{sections.map(([Icon,name])=><li key={name}><Icon size={22} strokeWidth={1.6} aria-hidden="true"/><span>{name}</span></li>)}</ul>;
+}
+function MarketplaceLogos(){
+ return <div className="login-marketplace-logos">
+  <svg viewBox="0 0 104 44" role="img" aria-label="Wildberries"><rect width="104" height="44" rx="12" fill="#a321b3"/><text x="52" y="30" textAnchor="middle" fill="white" fontFamily="Arial,sans-serif" fontSize="25" fontWeight="700" letterSpacing="-1.5">WB</text></svg>
+  <svg viewBox="0 0 104 44" role="img" aria-label="Ozon"><rect width="104" height="44" rx="12" fill="#005bff"/><g fill="none" stroke="white" strokeWidth="3.2"><ellipse cx="25" cy="22" rx="6" ry="8"/><path d="M37 14h12L37 30h12"/><ellipse cx="61" cy="22" rx="6" ry="8"/><path d="M75 30V14l12 16V14"/></g></svg>
+ </div>;
+}
 
 export default function LoginScreen({onSuccess,api}){
  const [username,setUsername]=useState(''),[password,setPassword]=useState('');
- const [busy,setBusy]=useState(false),[error,setError]=useState(''),[initialized,setInitialized]=useState(null);
+ const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const [visible,setVisible]=useState(false);
- useEffect(()=>{let active=true;api('/auth/status').then(x=>{if(active)setInitialized(x.initialized)}).catch(()=>{});return()=>{active=false}},[api]);
  async function submit(event){
   event.preventDefault();if(busy)return;setBusy(true);setError('');
   try{await api('/auth/login',{username:username.trim(),password});setPassword('');await onSuccess()}
@@ -16,31 +28,26 @@ export default function LoginScreen({onSuccess,api}){
  }
  return <main className="login-page">
   <div className="login-layout">
-   <section className="login-story" aria-labelledby="login-story-title">
-    <div className="login-brand"><BrandMark/><span>ИСК</span><span className="login-brand-caption">Система управления<br/>торговлей</span></div>
-    <div className="login-story-copy"><span className="login-eyebrow">ВАШ БИЗНЕС В ФОКУСЕ</span><h2 id="login-story-title">Меньше рутины.<br/><span>Больше ясности.</span></h2><p>Продажи, запасы и себестоимость —<br className="login-wide-break"/> чтобы видеть главное и принимать решения.</p></div>
-    <LoginArtwork/>
-    <div className="login-story-bottom"><div className="login-marketplaces"><span className="login-market-label">Ozon</span><span className="login-market-plus" aria-hidden="true">+</span><span className="login-market-label">Wildberries</span></div><span className="login-story-note">Одно рабочее пространство</span></div>
+   <section className="login-story" aria-label="ИСК">
+    <div className="login-brand"><BrandMark/><span>ИСК</span></div>
+    <SectionIcons/>
+    <MarketplaceLogos/>
    </section>
    <section className="login-card" aria-labelledby="login-title">
     <div className="login-mobile-brand"><BrandMark/><span>ИСК</span></div>
-    <div className="login-card-top"><span className="login-card-kicker">ЛИЧНЫЙ КАБИНЕТ</span><LockKeyhole size={17} strokeWidth={1.6} aria-hidden="true"/></div>
     <div className="login-form-area">
-     <div className="login-heading"><h1 id="login-title">С возвращением.</h1><p>Войдите, чтобы продолжить работу.</p></div>
+     <div className="login-heading"><h1 id="login-title">Вход</h1></div>
      <form onSubmit={submit} aria-busy={busy}>
       <div className="login-fields">
-       <label className="login-field" htmlFor="login-username">Логин<input id="login-username" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} required minLength={3} maxLength={32} placeholder="Ваш логин" value={username} onChange={event=>setUsername(event.target.value)} aria-invalid={Boolean(error)} aria-describedby={error?'login-error':undefined}/></label>
-       <label className="login-field" htmlFor="login-password">Пароль<span className="login-password-input"><input id="login-password" name="password" type={visible?'text':'password'} autoComplete="current-password" required minLength={12} placeholder="Ваш пароль" value={password} onChange={event=>setPassword(event.target.value)} aria-invalid={Boolean(error)} aria-describedby={error?'login-error':undefined}/><button type="button" className="login-password-toggle" aria-label={visible?'Скрыть пароль':'Показать пароль'} aria-pressed={visible} onClick={()=>setVisible(value=>!value)}>{visible?<EyeOff size={19}/>:<Eye size={19}/>}</button></span></label>
+       <label className="login-field" htmlFor="login-username">Логин<input id="login-username" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} required minLength={3} maxLength={32} value={username} onChange={event=>setUsername(event.target.value)} aria-invalid={Boolean(error)} aria-describedby={error?'login-error':undefined}/></label>
+       <label className="login-field" htmlFor="login-password">Пароль<span className="login-password-input"><input id="login-password" name="password" type={visible?'text':'password'} autoComplete="current-password" required minLength={12} value={password} onChange={event=>setPassword(event.target.value)} aria-invalid={Boolean(error)} aria-describedby={error?'login-error':undefined}/><button type="button" className="login-password-toggle" aria-label={visible?'Скрыть пароль':'Показать пароль'} aria-pressed={visible} onClick={()=>setVisible(value=>!value)}>{visible?<EyeOff size={19}/>:<Eye size={19}/>}</button></span></label>
       </div>
       {error&&<div className="login-message login-error" id="login-error" role="alert">{error}</div>}
       <button className="login-submit" disabled={busy} type="submit"><span>{busy?'Входим…':'Войти'}</span><ArrowRight size={20} aria-hidden="true"/></button>
-      {initialized===false&&<div className="login-message" role="status">Первый администратор ещё не создан. На сервере выполните: <code>docker compose exec isk python -m backend.admin create-admin --username admin</code></div>}
      </form>
-     <details className="login-help"><summary>Не получается войти?</summary><p>Если вы забыли пароль или у вас ещё нет учётной записи, обратитесь к администратору ИСК.</p></details>
     </div>
-    <div className="login-card-bottom"><span className="login-bottom-line"/>Доступ к системе выдаёт администратор</div>
+    <div className="login-mobile-extras"><SectionIcons compact/><MarketplaceLogos/></div>
    </section>
   </div>
-  <div className="login-page-footer"><span>ИСК</span><span>Интеллектуальная система контроля</span></div>
  </main>;
 }
