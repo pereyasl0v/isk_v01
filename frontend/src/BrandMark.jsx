@@ -1,4 +1,4 @@
-const mark='/assets/isk-mark.svg?v=3';
+const mark='/assets/isk-mark.svg?v=4';
 
 export default function BrandMark({className=''}) {
   return (
