@@ -749,7 +749,7 @@ function ozonCabinetId(auth){
  const cabinet=selectedCabinet(auth);
  return cabinet?.marketplace==='ozon'?cabinet.id:null;
 }
-function AppNavigation({items,username,onLogout}){
+function AppNavigation({items,username,onLogout,mobileActions}){
  const location=useLocation();
  const {dialog,trigger,open,openMenu,closeMenu,onClose}=useMobileNavigation(location.key);
  const renderLinks=onSelect=>items.map(([label,links])=>
@@ -768,7 +768,7 @@ function AppNavigation({items,username,onLogout}){
   <div className="mobile-app-bar">
    <button type="button" ref={trigger} className="mobile-menu-button" aria-haspopup="dialog" aria-controls="mobile-navigation"
     aria-expanded={open} onClick={openMenu}><Menu size={21}/> Меню</button>
-   <div className="mobile-brand"><Boxes size={19} aria-hidden="true"/> ИСК</div>
+   <div className="mobile-cabinet-switcher">{mobileActions}</div>
   </div>
   <dialog id="mobile-navigation" className="mobile-navigation" ref={dialog} aria-labelledby="mobile-navigation-title"
    onClick={event=>{if(event.target===event.currentTarget)closeMenu()}}
@@ -796,6 +796,13 @@ function RequireOzon({children}){
 }
 function App(){
  const location=useLocation();
+ const [mobileLayout,setMobileLayout]=useState(()=>window.matchMedia('(max-width: 760px)').matches);
+ useEffect(()=>{
+  const query=window.matchMedia('(max-width: 760px)');
+  const update=()=>setMobileLayout(query.matches);
+  query.addEventListener('change',update);
+  return()=>query.removeEventListener('change',update);
+ },[]);
  const [me,setMe]=useState(null);const [state,setState]=useState(null);const [inv,setInv]=useState(null);const [hist,setHist]=useState(null);const [digi,setDigi]=useState(null);const [sales,setSales]=useState(null);
  const [error,setError]=useState('');const [loading,setLoading]=useState(true);const [authChecked,setAuthChecked]=useState(false);const runningJob=useRef(null);
  const currentOzon=useRef(null);
@@ -906,8 +913,13 @@ function App(){
     ['/wb/forecast','Прогноз пополнения',Truck],
   ]]]:[];
  const navItems=[...marketplaceNav,['Общие разделы',generalLinks]];
+ const cabinetSwitcher=<AccountSwitcher accounts={me.accounts||[]} current={cabinet} selectAccount={async (account, beforeReload)=>{
+      await api('/accounts/select',{account_id:account.id});
+      setLoading(true);
+      await reload(beforeReload);
+     }}/>;
  return <Context.Provider value={{me,state,setState,inv,hist,digi,sales,reload,act,setError}}>
-  <div className="shell"><AppNavigation items={navItems} username={me.user.username} onLogout={logout}/>
+  <div className="shell"><AppNavigation items={navItems} username={me.user.username} onLogout={logout} mobileActions={mobileLayout?cabinetSwitcher:null}/>
   <main>
    <header className="app-header">
     {state&&<div className="header-refresh">
@@ -923,11 +935,7 @@ function App(){
      </button>
     </div>}
     <div className="header-actions ml-auto">
-     <AccountSwitcher accounts={me.accounts||[]} current={cabinet} selectAccount={async (account, beforeReload)=>{
-      await api('/accounts/select',{account_id:account.id});
-      setLoading(true);
-      await reload(beforeReload);
-     }}/>
+     {!mobileLayout&&cabinetSwitcher}
      <button className="logout-button" onClick={logout}><LogOut size={16}/> Выйти</button>
     </div>
    </header>
