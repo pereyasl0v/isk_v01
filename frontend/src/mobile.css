@@ -24,6 +24,9 @@
 }
 
 @media (max-width: 1020px) {
+ /* Fixed calendar children cannot escape their card's stacking context.
+    Lift the open calendar above the sticky navigation (z-index: 40). */
+ .digitization-period-card:has(.digitization-range-popover) { z-index: 60; }
  body:has(.digitization-range-popover) { overflow: hidden; }
  .digitization-calendar-backdrop {
   display: block;
