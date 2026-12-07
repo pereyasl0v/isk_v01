@@ -1,19 +1,26 @@
 import {useState} from 'react';
 import {ArrowRight,Eye,EyeOff,LayoutDashboard,BarChart3,Warehouse,Calculator,Barcode,Truck} from 'lucide-react';
 import BrandMark from './BrandMark';
+import wbLogo from './assets/marketplaces/wildberries.ico';
+import ozonLogo from './assets/marketplaces/ozon.svg';
 import './login.css';
 
-const sections=[
- [LayoutDashboard,'Обзор'],[BarChart3,'Оцифровка'],[Warehouse,'Остатки'],
- [Calculator,'Прогноз пополнения'],[Barcode,'Штрихкоды'],[Calculator,'Расчёты'],[Truck,'Поставки'],
+const capabilities=[
+ [LayoutDashboard,'Обзор','Продажи и показатели кабинета'],
+ [BarChart3,'Оцифровка','Выручка, расходы и прибыль'],
+ [Warehouse,'Остатки','Запасы на складах маркетплейсов'],
+ [Calculator,'Прогноз пополнения','Потребность в новых поставках'],
+ [Barcode,'Штрихкоды','Штрихкоды для ваших товаров'],
+ [Calculator,'Расчёты','Предварительная себестоимость'],
+ [Truck,'Поставки','Товары, сроки и документы поставок'],
 ];
-function SectionIcons({compact=false}){
- return <ul className={'login-section-icons'+(compact?' login-section-icons-compact':'')} aria-label="Разделы ИСК">{sections.map(([Icon,name])=><li key={name}><Icon size={22} strokeWidth={1.6} aria-hidden="true"/><span>{name}</span></li>)}</ul>;
+function Capabilities(){
+ return <ul className="login-capabilities">{capabilities.map(([Icon,name,description])=><li key={name}><span className="login-capability-icon"><Icon size={22} strokeWidth={1.6} aria-hidden="true"/></span><div><h3>{name}</h3><p>{description}</p></div></li>)}</ul>;
 }
 function MarketplaceLogos(){
- return <div className="login-marketplace-logos">
-  <svg viewBox="0 0 104 44" role="img" aria-label="Wildberries"><rect width="104" height="44" rx="12" fill="#a321b3"/><text x="52" y="30" textAnchor="middle" fill="white" fontFamily="Arial,sans-serif" fontSize="25" fontWeight="700" letterSpacing="-1.5">WB</text></svg>
-  <svg viewBox="0 0 104 44" role="img" aria-label="Ozon"><rect width="104" height="44" rx="12" fill="#005bff"/><g fill="none" stroke="white" strokeWidth="3.2"><ellipse cx="25" cy="22" rx="6" ry="8"/><path d="M37 14h12L37 30h12"/><ellipse cx="61" cy="22" rx="6" ry="8"/><path d="M75 30V14l12 16V14"/></g></svg>
+ return <div className="login-marketplace-logos" aria-label="Маркетплейсы">
+  <div><img src={wbLogo} alt="" width="32" height="32"/><span>Wildberries</span></div>
+  <div><img src={ozonLogo} alt="Ozon" className="login-ozon-wordmark" width="92" height="32"/></div>
  </div>;
 }
 
@@ -28,9 +35,10 @@ export default function LoginScreen({onSuccess,api}){
  }
  return <main className="login-page">
   <div className="login-layout">
-   <section className="login-story" aria-label="ИСК">
+   <section className="login-story" aria-labelledby="login-capabilities-title">
     <div className="login-brand"><BrandMark/><span>ИСК</span></div>
-    <SectionIcons/>
+    <h2 className="login-capabilities-title" id="login-capabilities-title">Возможности ИСК</h2>
+    <Capabilities/>
     <MarketplaceLogos/>
    </section>
    <section className="login-card" aria-labelledby="login-title">
@@ -46,7 +54,6 @@ export default function LoginScreen({onSuccess,api}){
       <button className="login-submit" disabled={busy} type="submit"><span>{busy?'Входим…':'Войти'}</span><ArrowRight size={20} aria-hidden="true"/></button>
      </form>
     </div>
-    <div className="login-mobile-extras"><SectionIcons compact/><MarketplaceLogos/></div>
    </section>
   </div>
  </main>;
