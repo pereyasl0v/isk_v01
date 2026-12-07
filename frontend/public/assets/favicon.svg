@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="ИСК">
+  <defs>
+    <linearGradient id="bg" x1="18" y1="16" x2="236" y2="244" gradientUnits="userSpaceOnUse"><stop stop-color="#176b4d"/><stop offset="1" stop-color="#0a382c"/></linearGradient>
+    <linearGradient id="bars" x1="70" y1="82" x2="193" y2="190" gradientUnits="userSpaceOnUse"><stop stop-color="#f2fff6"/><stop offset="1" stop-color="#91d8ad"/></linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="64" fill="url(#bg)"/>
+  <path d="M65 184v-34m50 34v-63m50 63V98" fill="none" stroke="url(#bars)" stroke-width="22" stroke-linecap="round"/>
+  <path d="m54 117 54-34 39 15 56-49" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M174 49h29v29" fill="none" stroke="#b8ebca" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
