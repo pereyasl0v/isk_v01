@@ -93,15 +93,3 @@ class Wildberries:
             return str(UUID(payload.get("sid", "")))
         except (ValueError, TypeError, AttributeError):
             raise WildberriesApiError("Wildberries не вернул корректный SID продавца.") from None
-
-    def acceptance_coefficients(self):
-        return self._get(
-            f"{COMMON_API}/api/tariffs/v1/acceptance/coefficients",
-            "Токен WB не даёт доступа к коэффициентам приёмки. Проверьте права токена в кабинете WB.",
-            list,
-            operation="загрузить тарифы приёмки",
-            missing_message=(
-                "Метод тарифов приёмки Wildberries сейчас недоступен (HTTP 404). "
-                "Пока WB не восстановит доступ, ИСК не сможет загрузить склады и проверить даты через этот метод."
-            ),
-        )

@@ -1,3 +1,4 @@
+import OverviewHeader from './OverviewHeader';
 import Finance from './WbFinance';
 import {getDigitizationPeriod} from './digitization-period.mjs';
 import DigitizationPeriodPicker from './DigitizationPeriodPicker';
@@ -246,18 +247,10 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
  if(section==='forecast')return <WbSupplyPlan data={data} period={period} setPeriod={setPeriod}
   busy={lock} error={error||data?.job?.error} refresh={sync}/>;
  return <>
-  <div className="overview-heading marketplace-overview-heading">
-   <div><h1>Обзор кабинета</h1>
-    {section==='overview'&&<p className="muted mt-2">Продажи и остатки Wildberries</p>}
-    <p className="muted wb-activity-updated">{activeData?.start && `Данные за ${activeData.start} — ${activeData.end}`}
-     {activeData?.at && ` · обновлено ${new Date(activeData.at).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})}`}</p>
-    <p className="muted wb-activity-updated">Сегодня входит в период · автообновление каждые 10 минут</p>
-   </div>
-   <div className="marketplace-actions">
-    {buttons[section].map(([kind,label])=><button key={kind} className="primary" type="button"
-     disabled={lock || (kind!=='stocks' && !validPeriod)} onClick={()=>sync(kind)}>{label} <RefreshCw size={16}/></button>)}
-   </div>
-  </div>
+  <OverviewHeader marketplace="Wildberries" period={activeData&&{from:activeData.start,to:activeData.end}}
+   updatedAt={activeData?.at} note="Сегодня входит в период · автообновление каждые 10 минут"
+   actions={buttons[section].map(([kind,label])=><button key={kind} className="primary" type="button"
+    disabled={lock || (kind!=='stocks' && !validPeriod)} onClick={()=>sync(kind)}>{label} <RefreshCw size={16}/></button>)}/>
   {(error || data?.job?.error) && <p className="notice" role="alert">{error || data.job.error}</p>}
   {lock && <p className="notice" role="status">Обновляем заказы и продажи WB…</p>}
   {section === 'overview' && <WbOverview key={accountId + (activity?.by_item?'items':'all')}

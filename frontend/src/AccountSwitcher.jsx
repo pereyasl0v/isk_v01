@@ -59,7 +59,7 @@ export default function AccountSwitcher({accounts, current, selectAccount}) {
     const pair = routes.find(pair => pair.includes(location.pathname));
     const crossMarketplace = account.marketplace !== current?.marketplace;
     if (crossMarketplace && pair) navigate(pair[account.marketplace === 'wb' ? 1 : 0], {replace:true});
-    else if (crossMarketplace && ['/products','/in-transit','/logs','/wb/slot-alerts'].includes(location.pathname))
+    else if (crossMarketplace && ['/products','/in-transit','/logs'].includes(location.pathname))
      navigate(account.marketplace === 'wb' ? '/wb/overview' : '/', {replace:true});
    });
    setOpen(false);

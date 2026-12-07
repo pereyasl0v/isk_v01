@@ -381,7 +381,7 @@
  .forecast-levels { width: 100%; }
  .forecast-levels button { flex: 1 1 0; min-width: 0; }
  .forecast-levels strong { text-wrap: balance; }
- .forecast-product-main, .stock-product-name, .wb-slot-watch > div {
+ .forecast-product-main, .stock-product-name {
   min-width: 0;
   overflow-wrap: anywhere;
  }
@@ -395,12 +395,11 @@
  .stock-heading-controls .stock-mode { width: 100%; }
  .wb-cost-table { min-width: 760px; }
  .wb-cost-table tr > :nth-child(2) { min-width: 175px; white-space: normal; }
- .wb-slot-watch > button { flex: 0 0 44px; justify-content: center; }
 }
 
 .marketplace-overview-heading{height:auto;min-height:0;padding:0;margin:0 0 20px;border:0;background:transparent}
 .marketplace-overview-heading>div:first-child{min-width:0;flex:1 1 300px}
-.wb-activity-updated{margin:5px 0 0;line-height:1.5;overflow-wrap:anywhere}
+.overview-data-status{margin:5px 0 0;line-height:1.5;overflow-wrap:anywhere}
 @media(max-width:760px){.marketplace-overview-heading{gap:14px}.marketplace-overview-heading>div:first-child{flex-basis:auto}.marketplace-overview-heading>.marketplace-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.marketplace-overview-heading .marketplace-actions>button{min-width:0;padding:10px;font-size:12px}}
 @media(max-width:380px){.marketplace-overview-heading>.marketplace-actions{grid-template-columns:minmax(0,1fr)}}
 

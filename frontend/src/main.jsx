@@ -6,7 +6,7 @@ import ScrollTable from "./ScrollTable";
 import React, {useEffect, useState, createContext, useContext, useRef} from 'react';
 import {createRoot} from 'react-dom/client';
 import {BrowserRouter, NavLink, Routes, Route, Navigate, useLocation, useNavigate} from 'react-router-dom';
-import {Boxes, LayoutDashboard, Package, Warehouse, Truck, Calculator, Plug, ListChecks, RefreshCw, ArrowUpRight, Search, Download, CircleCheck, AlertCircle, ArrowRight, LogOut, BarChart3, Plus, Users, ShieldCheck, Barcode, Menu, X, Clock3, ChevronDown, Bell} from 'lucide-react';
+import {Boxes, LayoutDashboard, Package, Warehouse, Truck, Calculator, Plug, ListChecks, RefreshCw, ArrowUpRight, Search, Download, CircleCheck, AlertCircle, ArrowRight, LogOut, BarChart3, Plus, Users, ShieldCheck, Barcode, Menu, X, Clock3, ChevronDown} from 'lucide-react';
 import './style.css';
 import Replenishment from './Replenishment';
 import MarketPage from './market';
@@ -14,7 +14,7 @@ import PurchaseShipments from './market/PurchaseShipments';
 import DigitizationCached from './DigitizationCached';
 import ProductDetails from './ProductDetails';
 import BarcodeGenerator from './BarcodeGenerator';
-import WbSlotAlerts from './WbSlotAlerts';
+import OverviewHeader from './OverviewHeader';
 import WbAnalytics from './WbAnalytics';
 import {statusLabel,roleLabel,groupStocks} from './presentation';
 import {salesChartWindow,salesRangeTotals,salesTickIndexes,salesSelectionWindow,postingsForSalesSelection} from './sales-chart-range.mjs';
@@ -62,7 +62,7 @@ function Overview(){
  const [selectedRange,setSelectedRange]=useState(null);
  const chartWindow=salesChartWindow(sales?.rows,period);
  const historyWindow=salesSelectionWindow(chartWindow,selectedRange);
- return <><div className="overview-heading"><div><h1>Обзор кабинета</h1><p className="muted mt-2">Продажи и остатки Ozon</p></div></div>
+ return <><OverviewHeader marketplace="Ozon"/>
  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 my-6 overview-metrics"><Card label="Доступно к продаже FBO" value={s?.available} note="Единиц" icon={Boxes}/><Card label="Готовится к продаже" value={s?.preparing} note="Единиц"/><Card label="В пути на Ozon" value={s?.transit} note="Единиц" icon={Truck} to="/in-transit"/><Card label="Товары" value={s?.products} note="Карточек" to="/products"/></div>
  <SalesHistoryChart data={sales} state={state} act={act} inv={inv} period={period} setPeriod={setPeriod} chartWindow={chartWindow}
   sku={sku} setSku={setSku} selectedRange={selectedRange} setSelectedRange={setSelectedRange}/>
@@ -912,7 +912,6 @@ function App(){
     ['/wb/finance','Оцифровка',BarChart3],
     ['/wb/stocks','Остатки',Warehouse],
     ['/wb/forecast','Прогноз пополнения',Truck],
-    ['/wb/slot-alerts','Уведомления о доступных слотах',Bell],
   ]]]:[];
  const navItems=[...marketplaceNav,['Общие разделы',generalLinks]];
  return <Context.Provider value={{me,state,setState,inv,hist,digi,sales,reload,act,setError}}>
@@ -955,7 +954,7 @@ function App(){
      {['overview','finance','stocks','forecast'].map(section=><Route key={section} path={'/wb/'+section}
       element={wbId?<WbAnalytics key={wbId+section} section={section} accountId={wbId} api={api} Table={Table} Card={Card} SalesChart={SalesHistoryChart}/>
        :<Navigate to={ozonId?({overview:"/",finance:"/digitization",stocks:"/stocks",forecast:"/replenishment"}[section]):"/connection"} replace/>}/>)}
-     <Route path="/wb/slot-alerts" element={wbId?<WbSlotAlerts key={wbId} accountId={wbId} api={api}/>:<Navigate to="/connection" replace/>}/>
+     <Route path="/wb/slot-alerts" element={<Navigate to={wbId?"/wb/overview":ozonId?"/":"/connection"} replace/>}/>
      <Route path="/admin/users" element={me.user.role==='admin'?<AdminUsers/>:<Navigate to="/" replace/>}/>
      <Route path="/" element={<RequireOzon><Overview key={me.active_account_id}/></RequireOzon>}/>
      <Route path="/digitization" element={<RequireOzon><DigitizationCached key={me.active_account_id} state={state?.account_id===me.active_account_id?state:null} digi={digi} act={act}/></RequireOzon>}/>
