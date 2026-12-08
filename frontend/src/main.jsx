@@ -1,3 +1,4 @@
+import OperatingExpensesDemo from './OperatingExpensesDemo';
 import AccountRefresh from './AccountRefresh';
 import useWbAnalyticsData from './useWbAnalyticsData';
 import {wbAccountPeriod,wbAccountUpdatedAt} from './wb-overview-period.mjs';
@@ -13,7 +14,7 @@ import ScrollTable from "./ScrollTable";
 import React, {useEffect, useState, createContext, useContext, useRef} from 'react';
 import {createRoot} from 'react-dom/client';
 import {BrowserRouter, NavLink, Routes, Route, Navigate, useLocation, useNavigate} from 'react-router-dom';
-import {Boxes, LayoutDashboard, Package, Warehouse, Truck, Calculator, Plug, ListChecks, RefreshCw, ArrowUpRight, Search, Download, CircleCheck, AlertCircle, ArrowRight, LogOut, BarChart3, Plus, Users, ShieldCheck, Barcode, Menu, X, Clock3, ChevronDown} from 'lucide-react';
+import {Boxes, LayoutDashboard, Package, Warehouse, Truck, Calculator, Plug, ListChecks, RefreshCw, ArrowUpRight, Search, Download, CircleCheck, AlertCircle, ArrowRight, LogOut, BarChart3, Plus, Users, ShieldCheck, Barcode, Menu, X, Clock3, ChevronDown, ReceiptText} from 'lucide-react';
 import './style.css';
 import Replenishment from './Replenishment';
 import MarketPage from './market';
@@ -679,7 +680,7 @@ const ozonNav=[
 ];
 const sharedNav=[
  ['/barcodes','Штрихкоды',Barcode],['/market-calculator','Расчёты',Calculator],
- ['/purchase-shipments','Поставки',Truck],['/connection','Мои кабинеты',Plug],
+ ['/purchase-shipments','Поставки',Truck],['/expenses','Расходы',ReceiptText],['/connection','Мои кабинеты',Plug],
 ];
 const adminNav=['/admin/users','Пользователи',Users];
 function selectedCabinet(auth){
@@ -897,6 +898,7 @@ function App(){
      <Route path="/admin/users" element={me.user.role==='admin'?<AdminUsers/>:<Navigate to="/" replace/>}/>
      <Route path="/" element={<RequireOzon><Overview key={me.active_account_id}/></RequireOzon>}/>
      <Route path="/digitization" element={<RequireOzon><DigitizationCached key={me.active_account_id} state={state?.account_id===me.active_account_id?state:null} digi={digi} act={act}/></RequireOzon>}/>
+     <Route path="/expenses" element={<OperatingExpensesDemo key={me.user.id||me.user.username} userId={me.user.id||me.user.username}/>}/>
      <Route path="/barcodes" element={<BarcodeGenerator/>}/>
      <Route path="/market-calculator" element={<MarketPage/>}/>
      <Route path="/purchase-shipments" element={<PurchaseShipments/>}/>
