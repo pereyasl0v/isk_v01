@@ -64,3 +64,15 @@ test('WB browser input migration handles disabled storage without inventing cost
  try{assert.deepEqual(readWbLegacyInputs('shop').body,{costs:{},expenses:{}})}
  finally{globalThis.localStorage=previous}
 });
+
+
+test('WB account refresh retains cached history and respects the ninety-day API boundary',async()=>{
+ const {wbAccountPeriod,wbAccountUpdatedAt}=await import('./wb-overview-period.mjs');
+ const now=new Date('2026-12-08T12:00:00Z');
+ assert.deepEqual(wbAccountPeriod(null,now),{from:'2026-11-25',to:'2026-12-08'});
+ assert.equal(wbAccountPeriod({start:'2026-10-01'},now).from,'2026-10-01');
+ assert.equal(wbAccountPeriod(null,now,'2026-10-15').from,'2026-10-15');
+ assert.equal(wbAccountPeriod({start:'2020-01-01'},now).from,'2026-09-10');
+ assert.equal(wbAccountUpdatedAt({stocks:{at:'2026-12-08T10:00:00Z'}}),undefined);
+ assert.equal(wbAccountUpdatedAt({stocks:{at:'2026-12-08T10:00:00Z'},activity:{at:'2026-12-08T09:00:00Z'}}),'2026-12-08T09:00:00Z');
+});

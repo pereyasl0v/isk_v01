@@ -3,7 +3,7 @@ import unittest
 from datetime import date, datetime, timedelta, timezone
 from unittest.mock import Mock, patch
 
-from backend.wb_analytics import AnalyticsClient, activity_fresh, refresh_activity
+from backend.wb_analytics import AnalyticsClient, SyncJobs, activity_fresh, refresh_activity
 
 
 def snapshot(start, end):
@@ -118,3 +118,34 @@ class WbLiveActivityTests(unittest.TestCase):
             api.reset_mock()
             refresh_activity(api,current,start,end,True)
             api.activity.assert_called_once_with(date(2026,12,4),end)
+
+
+class WbAccountRefreshTests(unittest.TestCase):
+    def test_account_updates_orders_and_stocks_under_one_job(self):
+        api=Mock();start=end=date(2026,12,8)
+        api.activity.return_value=snapshot(start,end)
+        api.stocks.return_value={'rows':[{'nmId':'10'}],'products':{}}
+        store=Mock();store.latest.side_effect=lambda client,kind: {'products':{'10':'Заколка'}} if kind=='wb_stocks' else None
+        jobs=SyncJobs();self.assertTrue(jobs.begin('one'));self.assertFalse(jobs.begin('one'))
+        with patch('backend.wb_analytics.AnalyticsClient',return_value=api):
+            jobs.run(store,'one','token','account',start,end,True)
+        self.assertEqual([call.args[1] for call in store.save.call_args_list],['wb_activity','wb_stocks'])
+        self.assertEqual(store.save.call_args_list[-1].args[2]['products'],{'10':'Заколка'})
+        self.assertEqual(jobs.get('one'),{'running':False,'error':None})
+
+    def test_account_keeps_successful_section_when_other_section_fails(self):
+        from backend.wildberries import WildberriesApiError
+        for failed in ('activity','stocks'):
+            with self.subTest(failed=failed):
+                api=Mock();start=end=date(2026,12,8)
+                api.activity.return_value=snapshot(start,end)
+                api.stocks.return_value={'rows':[],'products':{}}
+                getattr(api,failed).side_effect=WildberriesApiError('WB temporarily unavailable')
+                store=Mock();store.latest.return_value=None
+                jobs=SyncJobs();jobs.begin('one')
+                with patch('backend.wb_analytics.AnalyticsClient',return_value=api):
+                    jobs.run(store,'one','token','account',start,end,True)
+                store.save.assert_called_once()
+                self.assertEqual(store.save.call_args.args[1],'wb_stocks' if failed=='activity' else 'wb_activity')
+                self.assertIn('WB temporarily unavailable',jobs.get('one')['error'])
+                self.assertFalse(jobs.get('one')['running'])

@@ -144,6 +144,23 @@ class AuthApiTests(unittest.TestCase):
             activity.assert_called_once()
         self.assertIn('history_orders',main.store.latest('wb:'+account_id,'wb_activity'))
 
+    def test_wb_account_refresh_updates_both_sections_and_checks_date_limits(self):
+        account_id=self.connect_wb()['account_id']
+        day=main.wb_analytics.today().isoformat()
+        activity={'start':day,'end':day,'days':[],'by_item':[],'articles':{},
+                  'history_orders':[],'history_sales':[],'demand_by_day':[],'demand':[]}
+        with patch.object(main.wb_analytics.AnalyticsClient,'activity',return_value=activity), \
+             patch.object(main.wb_analytics.AnalyticsClient,'stocks',return_value={'rows':[],'products':{}}):
+            response=self.client.post(f'/api/wb/accounts/{account_id}/analytics/sync',headers=HEAD,json={
+                'section':'account','date_from':day,'date_to':day,'refresh_if_stale':True})
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertTrue(response.json()['started'])
+        for kind in ('wb_activity','wb_stocks'):
+            self.assertIsNotNone(main.store.latest('wb:'+account_id,kind))
+        response=self.client.post(f'/api/wb/accounts/{account_id}/analytics/sync',headers=HEAD,json={
+            'section':'account','date_from':'2020-01-01','date_to':'2020-01-02'})
+        self.assertEqual(response.status_code,422,response.text)
+
     def test_removed_slot_monitoring_endpoints_are_unavailable(self):
         account_id=self.connect_wb()['account_id']
         base=f'/api/wb/accounts/{account_id}'

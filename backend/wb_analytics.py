@@ -324,40 +324,46 @@ class SyncJobs:
             return self.status.get(account_id, {'running': False})
 
     def run(self, store, account_id, token, kind, start, end, incremental=False, finance_days=None):
-        error = None
+        errors = []
         try:
             api = AnalyticsClient(token, store, account_id)
-            if kind == 'stocks':
-                payload = api.stocks()
-                previous = store.latest(f'wb:{account_id}', 'wb_stocks') or {}
-                known = {**(previous.get('products') or {}), **payload['products']}
-                payload['products'] = {row['nmId']: known[row['nmId']]
-                                       for row in payload['rows'] if row['nmId'] in known}
-            elif kind == 'activity':
-                previous = store.latest(f'wb:{account_id}', 'wb_activity')
-                payload = refresh_activity(api, previous, start, end, incremental)
-                payload.update(start=str(start), end=str(end))
-            elif kind == 'finance':
-                from .wb_finance import sync_finance
-                sync_finance(store, account_id, api, start, end, targets=finance_days)
-                return
-            else:
-                payload = getattr(api, kind)(start, end)
-                payload.update(start=str(start), end=str(end))
-            store.save(f'wb:{account_id}', f'wb_{kind}', payload)
-        except WildberriesApiError as exc:
-            error = str(exc)
-            if kind == 'finance':
-                from .wb_finance import record_failure
-                record_failure(store, account_id, exc)
+            sections = ('activity', 'stocks') if kind == 'account' else (kind,)
+            for section in sections:
+                try:
+                    if section == 'stocks':
+                        payload = api.stocks()
+                        previous = store.latest(f'wb:{account_id}', 'wb_stocks') or {}
+                        known = {**(previous.get('products') or {}), **payload['products']}
+                        payload['products'] = {row['nmId']: known[row['nmId']]
+                                               for row in payload['rows'] if row['nmId'] in known}
+                    elif section == 'activity':
+                        previous = store.latest(f'wb:{account_id}', 'wb_activity')
+                        payload = refresh_activity(api, previous, start, end, incremental)
+                        payload.update(start=str(start), end=str(end))
+                    elif section == 'finance':
+                        from .wb_finance import sync_finance
+                        sync_finance(store, account_id, api, start, end, targets=finance_days)
+                        continue
+                    else:
+                        payload = getattr(api, section)(start, end)
+                        payload.update(start=str(start), end=str(end))
+                    store.save(f'wb:{account_id}', f'wb_{section}', payload)
+                except WildberriesApiError as exc:
+                    errors.append(str(exc))
+                    if section == 'finance':
+                        from .wb_finance import record_failure
+                        record_failure(store, account_id, exc)
+                except Exception:
+                    message = 'Не удалось обработать ответ WB или сохранить данные.'
+                    errors.append(message)
+                    if section == 'finance':
+                        from .wb_finance import record_failure
+                        record_failure(store, account_id, WildberriesApiError(message))
         except Exception:
-            error = 'Не удалось обработать ответ WB или сохранить данные.'
-            if kind == 'finance':
-                from .wb_finance import record_failure
-                record_failure(store, account_id, WildberriesApiError(error))
+            errors.append('Не удалось запустить обновление WB.')
         finally:
             with self.lock:
-                self.status[account_id] = {'running': False, 'error': error}
+                self.status[account_id] = {'running': False, 'error': '; '.join(errors) or None}
 
 
 jobs = SyncJobs()

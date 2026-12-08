@@ -1,3 +1,6 @@
+import AccountRefresh from './AccountRefresh';
+import useWbAnalyticsData from './useWbAnalyticsData';
+import {wbAccountPeriod,wbAccountUpdatedAt} from './wb-overview-period.mjs';
 import LoginScreen from './LoginScreen';
 import BrandMark from './BrandMark';
 import MarketplaceHistory from './MarketplaceHistory';
@@ -745,6 +748,8 @@ function App(){
  const currentOzon=useRef(null);
  const cabinet=selectedCabinet(me);
  const ozonId=ozonCabinetId(me);
+ const wbId=cabinet?.marketplace==='wb'?cabinet.id:null;
+ const wbAnalytics=useWbAnalyticsData(wbId,api);
  async function loadData(accountId){
   const [i,h,d,sa]=await Promise.all([api('/inventory'),api('/history'),api('/digitization'),api('/sales')]);
   if(currentOzon.current===accountId){setInv(i);setHist(h);setDigi(d);setSales(sa)}
@@ -841,7 +846,6 @@ function App(){
  if(!authChecked||loading)return <AppLoader/>;
  if(!me)return <LoginScreen api={api} onSuccess={reload}/>;
  const generalLinks=me.user.role==='admin'?[...sharedNav,adminNav]:sharedNav;
- const wbId=cabinet?.marketplace==='wb'?cabinet.id:null;
  const marketplaceNav=ozonId?[['Ozon',ozonNav]]:wbId?
   [['Wildberries',[
     ['/wb/overview','Обзор',LayoutDashboard],
@@ -859,18 +863,16 @@ function App(){
   <div className="shell"><AppNavigation items={navItems} username={me.user.username} onLogout={logout} mobileActions={mobileLayout?cabinetSwitcher:null}/>
   <main>
    <header className="app-header">
-    {state&&<div className="header-refresh">
-     <div className="account-update-status">
-      <span>{inv?.at?'Состояние обновлено':'Данные ещё не загружены'}</span>
-      {inv?.at&&<time dateTime={inv.at}>{new Date(inv.at).toLocaleString('ru-RU',{
-       timeZone:'Europe/Moscow',dateStyle:'short',timeStyle:'medium',
-      }).replace(',',' ·')}</time>}
-     </div>
-     <button className="primary" disabled={state.job.running} onClick={()=>act('/account/sync',{})}>
-      <RefreshCw size={16} className={state.job.running&&state.job.kind!=='sales'?'animate-spin':''}/>
-      {isOzonRetryWaiting(state.job)?'Ожидаем Ozon…':state.job.running&&state.job.kind!=='sales'?'Обновляем…':'Обновить'}
-     </button>
-    </div>}
+    {ozonId&&state&&<AccountRefresh updatedAt={inv?.at} busy={state.job.running}
+     spinning={state.job.running&&state.job.kind!=='sales'}
+     label={isOzonRetryWaiting(state.job)?'Ожидаем Ozon…':state.job.running&&state.job.kind!=='sales'?'Обновляем…':'Обновить'}
+     onRefresh={()=>act('/account/sync',{})}/>}
+    {wbId&&<AccountRefresh updatedAt={wbAccountUpdatedAt(wbAnalytics.data)}
+     busy={wbAnalytics.busy||Boolean(wbAnalytics.data?.job?.running)}
+     onRefresh={async()=>{
+      const dates=wbAccountPeriod(wbAnalytics.data?.activity,new Date(),wbAnalytics.requestedFrom);
+      try{await wbAnalytics.sync('account',dates,true)}catch(error){setError(error.message)}
+     }}/>}
     <div className="header-actions ml-auto">
      {!mobileLayout&&cabinetSwitcher}
      <button className="logout-button" onClick={logout}><LogOut size={16}/> Выйти</button>
@@ -889,7 +891,7 @@ function App(){
     <Routes>
      <Route path="/connection" element={<Connection/>}/>
      {['overview','finance','stocks','forecast'].map(section=><Route key={section} path={'/wb/'+section}
-      element={wbId?<WbAnalytics key={wbId+section} section={section} accountId={wbId} api={api} Table={Table} Card={Card} SalesChart={SalesHistoryChart}/>
+      element={wbId?<WbAnalytics key={wbId+section} section={section} accountId={wbId} analytics={wbAnalytics} api={api} Table={Table} Card={Card} SalesChart={SalesHistoryChart}/>
        :<Navigate to={ozonId?({overview:"/",finance:"/digitization",stocks:"/stocks",forecast:"/replenishment"}[section]):"/connection"} replace/>}/>)}
      <Route path="/wb/slot-alerts" element={<Navigate to={wbId?"/wb/overview":ozonId?"/":"/connection"} replace/>}/>
      <Route path="/admin/users" element={me.user.role==='admin'?<AdminUsers/>:<Navigate to="/" replace/>}/>

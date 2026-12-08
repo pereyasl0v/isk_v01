@@ -630,7 +630,7 @@ def connected_wb_account(request:Request,account_id:str):
 
 class WbAnalyticsSync(BaseModel):
     refresh_if_stale: bool = False
-    section: Literal['finance', 'stocks', 'activity']
+    section: Literal['finance', 'stocks', 'activity', 'account']
     date_from: date | None = None
     date_to: date | None = None
 
@@ -714,7 +714,7 @@ def sync_wb_analytics(account_id: str, body: WbAnalyticsSync, request: Request,
         if first is None or last is None or not first <= last <= today or (last-first).days >= (366 if body.section == 'finance' else 90):
             limit='года' if body.section == 'finance' else '90 дней'
             raise HTTPException(422,f'Выберите период до {limit} с окончанием не позже сегодня.')
-        if body.section == 'activity' and (today-first).days > 90:
+        if body.section in ('activity','account') and (today-first).days > 90:
             raise HTTPException(422,'Оперативная статистика WB доступна за последние 90 дней.')
     if body.section == 'finance':
         wb_finance.migrate_snapshot(store,account_id)

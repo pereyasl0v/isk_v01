@@ -105,13 +105,12 @@ function WbStocks({stocks, articles, refresh, busy}) {
    onClick={refresh}>Обновить остатки <RefreshCw size={16}/></button>}/>;
 }
 
-export default function WbAnalytics({section, accountId, api, Table, Card, SalesChart}) {
- const url = '/wb/accounts/' + accountId + '/analytics';
+export default function WbAnalytics({section, accountId, api, Table, Card, SalesChart,analytics}) {
  const [period, setPeriod] = useState(() => section === 'overview' ? wbOverviewPeriod(14) : initialPeriod(section));
  const [days, setDays] = useState(14);
- const [data, setData] = useState(null);
- const [busy, setBusy] = useState(false);
- const [error, setError] = useState('');
+ const {data,busy}=analytics;
+ const [localError, setError] = useState('');
+ const error=localError||analytics.error;
  const [finance,setFinance]=useState(null);
  const [financeReload,setFinanceReload]=useState(0);
  const financeAttempts=useRef(new Set());
@@ -119,39 +118,18 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
  const overviewRefresh = useRef(null);
  const lastAutomaticAttempt = useRef(0);
 
- useEffect(() => {
-  let active = true;
-  let timer;
-  async function load() {
-   try {
-    const next = await api(url);
-    if (!active) return;
-    setData(next);
-    if (next.job.running) timer = setTimeout(load, 2500);
-   } catch (e) {
-    if (active) setError(e.message);
-   }
-  }
-  load();
-  return () => {active=false; clearTimeout(timer);};
- }, [url, busy]);
-
  async function sync(kind, dates=period, refreshIfStale=false) {
   if(section==='overview'&&kind==='activity'&&dates===period){
    dates=wbOverviewPeriod(days);
    setPeriod(dates);
   }
-  setBusy(true);
   setError('');
   try {
-   const body = kind === 'stocks' ? {section: kind} : {section: kind, date_from: dates.from, date_to: dates.to, refresh_if_stale:refreshIfStale};
-   const result=await api(url + '/sync', body);
+   const result=await analytics.sync(kind,dates,refreshIfStale);
    if(result.error)setError(result.error);
    if(kind==='finance')setFinanceReload(value=>value+1);
   } catch (e) {
    setError(e.message);
-  } finally {
-   setBusy(false);
   }
  }
 
@@ -213,9 +191,6 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
   setPeriod(next);
   if (!lock && (!activity || activity.start > next.from || activity.end < next.to)) sync('activity',next);
  }
- const buttons = {
-  overview: [['activity','Обновить заказы и продажи'],['stocks','Обновить остатки']],
- };
  if(section==='finance'){
   const cache=finance?.cache;
   return <DigitizationPage period={<DigitizationPeriodCard status={finance&&
@@ -247,10 +222,9 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
  if(section==='forecast')return <WbSupplyPlan data={data} period={period} setPeriod={setPeriod}
   busy={lock} error={error||data?.job?.error} refresh={sync}/>;
  return <>
-  <OverviewHeader actions={buttons[section].map(([kind,label])=><button key={kind} className="primary" type="button"
-    disabled={lock || (kind!=='stocks' && !validPeriod)} onClick={()=>sync(kind)}>{label} <RefreshCw size={16}/></button>)}/>
+  <OverviewHeader/>
   {(error || data?.job?.error) && <p className="notice" role="alert">{error || data.job.error}</p>}
-  {lock && <p className="notice" role="status">Обновляем заказы и продажи WB…</p>}
+  {lock && <p className="notice" role="status">Обновляем данные WB…</p>}
   {section === 'overview' && <WbOverview key={accountId + (activity?.by_item?'items':'all')}
    activity={activity} stocks={data?.stocks} period={period} days={days}
    setDays={selectOverviewDays} busy={lock} Table={Table} Card={Card} SalesChart={SalesChart}/>}
