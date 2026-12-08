@@ -204,7 +204,6 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
   return()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',visible);};
  },[section,Boolean(data),data?.activity?.at,Array.isArray(data?.activity?.history_orders),running,days]);
 
- const activeData = data?.activity;
  const lock = busy || running;
  const validPeriod = period.from && period.to && period.from <= period.to;
  const activity = data?.activity;
@@ -248,9 +247,7 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
  if(section==='forecast')return <WbSupplyPlan data={data} period={period} setPeriod={setPeriod}
   busy={lock} error={error||data?.job?.error} refresh={sync}/>;
  return <>
-  <OverviewHeader marketplace="Wildberries" period={activeData&&{from:activeData.start,to:activeData.end}}
-   updatedAt={activeData?.at} note="Сегодня входит в период · автообновление каждые 10 минут"
-   actions={buttons[section].map(([kind,label])=><button key={kind} className="primary" type="button"
+  <OverviewHeader actions={buttons[section].map(([kind,label])=><button key={kind} className="primary" type="button"
     disabled={lock || (kind!=='stocks' && !validPeriod)} onClick={()=>sync(kind)}>{label} <RefreshCw size={16}/></button>)}/>
   {(error || data?.job?.error) && <p className="notice" role="alert">{error || data.job.error}</p>}
   {lock && <p className="notice" role="status">Обновляем заказы и продажи WB…</p>}

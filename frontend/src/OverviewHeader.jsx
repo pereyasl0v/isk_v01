@@ -4,7 +4,7 @@ export default function OverviewHeader({marketplace,period,updatedAt,note,action
  return <div className="overview-heading marketplace-overview-heading">
   <div>
    <h1>Обзор кабинета</h1>
-   <p className="muted mt-2">Продажи и остатки {marketplace}</p>
+   {marketplace&&<p className="muted mt-2">Продажи и остатки {marketplace}</p>}
    {status&&<p className="muted overview-data-status">{status}</p>}
    {note&&<p className="muted overview-data-status">{note}</p>}
   </div>
