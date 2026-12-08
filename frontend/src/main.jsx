@@ -712,7 +712,7 @@ function AppNavigation({items,username,onLogout,mobileActions}){
    onCancel={event=>{event.preventDefault();closeMenu()}} onClose={onClose}>
    <div className="mobile-navigation-content">
     <div className="mobile-navigation-heading">
-     <h2 id="mobile-navigation-title">Разделы ИСК</h2>
+     <h2 id="mobile-navigation-title">Главное меню</h2>
      <button type="button" autoFocus aria-label="Закрыть меню" onClick={()=>closeMenu()}><X size={21}/></button>
     </div>
     <nav aria-label="Разделы ИСК">{renderLinks(()=>closeMenu())}</nav>
