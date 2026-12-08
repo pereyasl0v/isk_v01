@@ -50,7 +50,7 @@ class WbAnalyticsTests(unittest.TestCase):
         self.assertEqual(data['days']['2026-11-24']['totals']['payable'], -108)
         self.assertNotIn('2026-11-25', data['days'])
 
-    def test_activity_supports_product_chart_without_counting_cancelled_orders(self):
+    def test_activity_counts_cancelled_orders_in_chart_but_not_demand(self):
         day = '2026-11-23'
         product = {'date': day, 'nmId': 10, 'supplierArticle': 'Шпилькосъёмник',
                    'warehouseType': 'Склад WB'}
@@ -62,9 +62,12 @@ class WbAnalyticsTests(unittest.TestCase):
         ]):
             result = client.activity(date(2026, 11, 23), date(2026, 11, 24))
         self.assertEqual(result['by_item'], [
-            {'nmId': '10', 'date': day, 'orders': 1, 'sales': 1, 'returns': 0},
+            {'nmId': '10', 'date': day, 'orders': 2, 'sales': 1, 'returns': 0},
         ])
+        self.assertEqual(result['days'][0]['orders'], 2)
         self.assertEqual(result['days'][1]['orders'], 0)
+        self.assertEqual(result['demand'], [{'nmId': '10', 'model': 'FBW', 'orders': 1}])
+        self.assertEqual(result['demand_by_day'], [{'nmId': '10', 'model': 'FBW', 'date': day, 'orders': 1}])
         self.assertEqual(result['articles'], {'10': 'Шпилькосъёмник'})
 
     def test_stock_snapshot_preserves_reported_zero_and_missing_transit(self):
@@ -99,3 +102,41 @@ class WbAnalyticsTests(unittest.TestCase):
                     'demand': [{'nmId': '10', 'model': 'FBW', 'orders': 7}]}
         result = forecast({'at': '2026-11-30T00:00:00Z', 'rows': rows}, activity)
         self.assertEqual([r['days_left'] for r in result], [14, None])
+
+
+class CreatedOrderSnapshotTests(unittest.TestCase):
+    def test_repairs_yesterday_and_today_locally_without_changing_sales_or_demand(self):
+        from backend.wb_analytics import all_created_orders
+        from copy import deepcopy
+        days=['2026-12-07','2026-12-08']
+        orders=[{'id':f'{day}-{i}','date':day+'T12:00:00','sku':'10',
+                 'cancelled':i>=net,'changed_at':day+'T15:00:00'}
+                for day,total,net in zip(days,[21,18],[19,14]) for i in range(total)]
+        old={'days':[{'date':day,'orders':net,'sales':2,'returns':1}
+                     for day,net in zip(days,[19,14])],
+             'by_item':[{'nmId':'10','date':day,'orders':net,'sales':2,'returns':1}
+                        for day,net in zip(days,[19,14])],
+             'history_orders':orders+[orders[0]],'demand':[{'orders':33}],
+             'at':'2026-12-08T19:58:00Z'}
+        original=deepcopy(old)
+        result=all_created_orders(old)
+        self.assertEqual([row['orders'] for row in result['days']],[21,18])
+        self.assertEqual([row['orders'] for row in result['by_item']],[21,18])
+        self.assertEqual([row['sales'] for row in result['days']],[2,2])
+        self.assertEqual([row['returns'] for row in result['by_item']],[1,1])
+        self.assertEqual(result['demand'],old['demand'])
+        self.assertEqual(result['at'],old['at'])
+        self.assertEqual(old,original)
+        self.assertEqual(all_created_orders(result),result)
+
+    def test_cancelled_only_product_is_in_chart_and_outside_dates_are_ignored(self):
+        from backend.wb_analytics import all_created_orders
+        old={'days':[{'date':'2026-12-08','orders':0,'sales':0,'returns':0}],
+             'by_item':[], 'history_orders':[
+                 {'id':'a','sku':'20','date':'2026-12-08T00:01:00','cancelled':True},
+                 {'id':'b','sku':'20','date':'2026-12-07T23:59:00','cancelled':False}]}
+        result=all_created_orders(old)
+        self.assertEqual(result['days'][0]['orders'],1)
+        self.assertEqual(result['by_item'],[{'nmId':'20','date':'2026-12-08','orders':1,'sales':0,'returns':0}])
+        self.assertIsNone(all_created_orders(None))
+        self.assertEqual(all_created_orders({'days':[]}),{'days':[]})

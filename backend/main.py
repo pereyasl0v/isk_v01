@@ -770,6 +770,7 @@ def read_wb_finance(account_id: str, date_from: date, date_to: date, request: Re
 def read_wb_analytics(account_id: str, request: Request):
     connected_wb_account(request,account_id)
     data = {kind: store.latest(f'wb:{account_id}', f'wb_{kind}') for kind in wb_analytics.KINDS}
+    data['activity'] = wb_analytics.all_created_orders(data['activity'])
     return {**data, 'forecast': wb_analytics.forecast(data['stocks'],data['activity']),
             'job': wb_analytics.jobs.get(account_id)}
 

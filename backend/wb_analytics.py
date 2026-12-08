@@ -180,10 +180,11 @@ class AnalyticsClient(Wildberries):
                 if row.get('supplierArticle'):
                     articles[item] = str(row['supplierArticle'])
                 if endpoint == 'orders':
-                    if row.get('isCancel'):
-                        continue
+                    # Ordered means all created positions, even if later cancelled.
                     daily[day]['orders'] += 1
                     by_item[(item, day)]['orders'] += 1
+                    if row.get('isCancel'):
+                        continue
                     warehouse_type = row.get('warehouseType')
                     model = {'Склад WB': 'FBW', 'Склад продавца': 'FBS'}.get(warehouse_type)
                     if model:
@@ -246,6 +247,36 @@ def summarize_finance(reports, details):
         'items': [{'nmId': k[0], 'article': k[1], 'size': k[2], 'barcode': k[3], 'quantity': qty}
                   for k, qty in sorted(items.items()) if qty],
     }
+
+
+def all_created_orders(activity):
+    """Repair older net-order chart snapshots from their durable SRID history.
+
+    This is local: no WB request, no change to sales or non-cancelled demand.
+    Snapshots predating detailed history retain their original aggregates until
+    the normal synchronization downloads that history.
+    """
+    if not activity or not isinstance(activity.get('history_orders'), list):
+        return activity
+    counts = defaultdict(int)
+    unique = {}
+    for row in activity['history_orders']:
+        if row.get('changed_at', '') >= unique.get(row['id'], {}).get('changed_at', ''):
+            unique[row['id']] = row
+    days = {row['date']: {**row, 'orders': 0} for row in activity.get('days', [])}
+    items = {(str(row['nmId']), row['date']): {**row, 'orders': 0}
+             for row in activity.get('by_item', [])}
+    for row in unique.values():
+        day = row['date'][:10]
+        if day not in days:
+            continue
+        counts[(str(row['sku']), day)] += 1
+    for (item, day), count in counts.items():
+        days[day]['orders'] += count
+        point = items.setdefault((item, day), {'nmId': item, 'date': day, 'sales': 0, 'returns': 0})
+        point['orders'] = count
+    return {**activity, 'days': [days[day] for day in sorted(days)],
+            'by_item': [items[key] for key in sorted(items)]}
 
 
 def activity_fresh(previous, start, end, now=None):
@@ -340,6 +371,7 @@ class SyncJobs:
                         previous = store.latest(f'wb:{account_id}', 'wb_activity')
                         payload = refresh_activity(api, previous, start, end, incremental)
                         payload.update(start=str(start), end=str(end))
+                        payload = all_created_orders(payload)
                     elif section == 'finance':
                         from .wb_finance import sync_finance
                         sync_finance(store, account_id, api, start, end, targets=finance_days)

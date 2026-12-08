@@ -29,8 +29,9 @@ class WbLiveActivityTests(unittest.TestCase):
                   {**base, "srid": "b", "isCancel": True}]
         with patch.object(client, "fetch", side_effect=[orders, []]):
             result = client.activity(date(2026, 12, 4), date(2026, 12, 5))
-        self.assertEqual(result["days"][-1]["orders"], 1)
-        self.assertEqual(result["by_item"][0]["orders"], 1)
+        self.assertEqual(result["days"][-1]["orders"], 2)
+        self.assertEqual(result["by_item"][0]["orders"], 2)
+        self.assertEqual(result["demand"][0]["orders"], 1)
         self.assertEqual(result["demand_by_day"][0]["date"], "2026-12-05")
 
     def test_automatic_refresh_replaces_recent_days_and_preserves_history(self):

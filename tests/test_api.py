@@ -126,6 +126,23 @@ class AuthApiTests(unittest.TestCase):
             time.sleep(.01)
         self.fail('Background job did not finish')
 
+    def test_wb_chart_repairs_cached_cancelled_orders_without_api_requests(self):
+        account_id=self.connect_wb()['account_id']
+        day=main.wb_analytics.today().isoformat()
+        base={'start':day,'end':day,
+              'days':[{'date':day,'orders':1,'sales':0,'returns':0}],
+              'by_item':[{'date':day,'nmId':'10','orders':1,'sales':0,'returns':0}],
+              'demand':[{'nmId':'10','model':'FBW','orders':1}],
+              'history_orders':[{'id':str(i),'sku':'10','date':day+'T12:00:00','cancelled':bool(i)} for i in range(2)]}
+        main.store.save('wb:'+account_id,'wb_activity',base)
+        with patch.object(main.wb_analytics.AnalyticsClient,'activity',side_effect=AssertionError('No WB request expected')):
+            response=self.client.get(f'/api/wb/accounts/{account_id}/analytics')
+        self.assertEqual(response.status_code,200,response.text)
+        result=response.json()['activity']
+        self.assertEqual(result['days'][0]['orders'],2)
+        self.assertEqual(result['by_item'][0]['orders'],2)
+        self.assertEqual(result['demand'][0]['orders'],1)
+
     def test_wb_history_details_backfill_once_then_use_fresh_cache(self):
         account_id=self.connect_wb()['account_id']
         day=main.wb_analytics.today().isoformat()
