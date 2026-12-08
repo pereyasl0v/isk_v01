@@ -395,6 +395,76 @@ class PurchaseShipmentBody(PreliminaryCostBody):
     calculation_id: str | None = None
 
 
+class OperatingExpenseBody(BaseModel):
+    id: str = Field(min_length=1,max_length=80,pattern=r"^[a-zA-Z0-9-]+$")
+    date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    title: str = Field(min_length=1,max_length=160)
+    cents: int = Field(strict=True,gt=0,le=99999999999)
+    category: Literal['packaging','content','promotion','services','other']
+    marketplace: Literal['common','ozon','wb']
+    scope: Literal['business','product','shipment']
+    target: str = Field(default='',max_length=160)
+    comment: str = Field(default='',max_length=1000)
+
+    def cleaned(self):
+        try:
+            day=date.fromisoformat(self.date)
+        except ValueError:
+            raise HTTPException(422,'Укажите корректную дату расхода.') from None
+        if day>datetime.now(MOSCOW_TZ).date():
+            raise HTTPException(422,'Дата расхода не должна быть позже сегодня.')
+        if not self.title.strip() or (self.scope!='business' and not self.target.strip()):
+            raise HTTPException(422,'Укажите название расхода и его привязку.')
+        return {**self.model_dump(),'title':self.title.strip(),
+                'target':'' if self.scope=='business' else self.target.strip(),'comment':self.comment.strip()}
+
+
+class OperatingExpenseImport(BaseModel):
+    rows: list[OperatingExpenseBody] = Field(max_length=1000)
+
+
+@app.get('/api/expenses')
+def operating_expenses_list(request:Request):
+    auth=authenticated(request)
+    return {'items':store.list_operating_expenses(auth['user_id'])}
+
+
+@app.post('/api/expenses/import')
+def operating_expenses_import(body:OperatingExpenseImport,request:Request):
+    auth=authenticated(request)
+    rows=[row.cleaned() for row in body.rows]
+    store.import_operating_expenses(auth['user_id'],rows)
+    return {'items':store.list_operating_expenses(auth['user_id'])}
+
+
+@app.post('/api/expenses')
+def operating_expenses_create(body:OperatingExpenseBody,request:Request):
+    auth=authenticated(request)
+    row=body.cleaned()
+    if not store.create_operating_expense(auth['user_id'],row):
+        raise HTTPException(409,'Этот расход уже изменён или удалён. Обновите страницу.')
+    return row
+
+
+@app.put('/api/expenses/{expense_id}')
+def operating_expenses_update(expense_id:str,body:OperatingExpenseBody,request:Request):
+    auth=authenticated(request)
+    row=body.cleaned()
+    if expense_id!=row['id']:
+        raise HTTPException(422,'Идентификаторы расхода не совпадают.')
+    if not store.update_operating_expense(auth['user_id'],row):
+        raise HTTPException(404,'Расход не найден. Обновите страницу.')
+    return row
+
+
+@app.delete('/api/expenses/{expense_id}')
+def operating_expenses_delete(expense_id:str,request:Request):
+    auth=authenticated(request)
+    if not store.delete_operating_expense(auth['user_id'],expense_id):
+        raise HTTPException(404,'Расход не найден.')
+    return {'ok':True}
+
+
 @app.get('/api/purchase-shipments')
 def purchase_shipments_list(request:Request):
     auth=authenticated(request)

@@ -72,6 +72,11 @@ class Store:
                 id TEXT PRIMARY KEY, username TEXT NOT NULL COLLATE NOCASE UNIQUE,
                 password_hash TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('admin','user')),
                 is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL)''')
+            c.execute('''CREATE TABLE IF NOT EXISTS operating_expenses (
+                user_id TEXT NOT NULL, id TEXT NOT NULL, payload TEXT NOT NULL,
+                deleted INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(user_id,id),
+                FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE)''')
             c.execute('''CREATE TABLE IF NOT EXISTS auth_sessions (
                 token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL,
                 created_at REAL NOT NULL, last_seen REAL NOT NULL, expires_at REAL NOT NULL,
@@ -913,6 +918,39 @@ class Store:
                              VALUES (?,?,?,?)
                              ON CONFLICT(client,day) DO NOTHING''',
                           (str(client),first,str(at),encoded))
+
+    def list_operating_expenses(self,user_id):
+        with self.db() as c:
+            return [self._decode_payload(row[0]) for row in c.execute(
+                'SELECT payload FROM operating_expenses WHERE user_id=? AND deleted=0', (user_id,))]
+
+    def import_operating_expenses(self,user_id,rows):
+        # Insert-only, including tombstones: stale browser copies must never
+        # overwrite server edits or resurrect a deleted expense.
+        with self.db() as c:
+            for row in rows:
+                c.execute("INSERT INTO operating_expenses(user_id,id,payload) VALUES (?,?,?) ON CONFLICT(user_id,id) DO NOTHING",
+                          (user_id,row['id'],self._encode_payload(row)))
+
+    def create_operating_expense(self,user_id,row):
+        with self.db() as c:
+            inserted=c.execute('INSERT INTO operating_expenses(user_id,id,payload) VALUES (?,?,?) ON CONFLICT(user_id,id) DO NOTHING',
+                               (user_id,row['id'],self._encode_payload(row))).rowcount
+            if inserted:
+                return True
+            existing=c.execute('SELECT payload,deleted FROM operating_expenses WHERE user_id=? AND id=?', (user_id,row['id'])).fetchone()
+            return not existing[1] and self._decode_payload(existing[0])==row
+
+    def update_operating_expense(self,user_id,row):
+        with self.db() as c:
+            return bool(c.execute('UPDATE operating_expenses SET payload=? WHERE user_id=? AND id=? AND deleted=0',
+                                  (self._encode_payload(row),user_id,row['id'])).rowcount)
+
+    def delete_operating_expense(self,user_id,expense_id):
+        with self.db() as c:
+            # Keep only the identity for import deduplication, not deleted content.
+            return bool(c.execute("UPDATE operating_expenses SET deleted=1,payload='{}' WHERE user_id=? AND id=?",
+                                  (user_id,expense_id)).rowcount)
 
     @contextmanager
     def db(self):

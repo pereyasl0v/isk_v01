@@ -15,32 +15,30 @@ function readExpenses(key){
   const saved=localStorage.getItem(key);if(saved===null)return {rows:[],warning:''};
   const data=JSON.parse(saved);
   if(![1,2].includes(data.version)||!Array.isArray(data.rows)||!data.rows.every(validExpense))throw Error();
-  if(data.version===2)return {rows:data.rows,warning:''};
-  const rows=removeOriginalSamples(data.rows);
-  try{localStorage.setItem(key,JSON.stringify({version:2,rows}));return {rows,warning:''}}
-  catch{return {rows,warning:'Не удалось сохранить изменения в браузере. После перезагрузки они могут быть недоступны.'}}
- }catch{return {rows:[],warning:'Не удалось прочитать сохранённые расходы. Проверьте доступ браузера к локальному хранилищу.'}}
+  return {rows:data.version===1?removeOriginalSamples(data.rows):data.rows,warning:''};
+ }catch{return {rows:[],warning:'Не удалось прочитать старые расходы из браузера. Серверный журнал доступен; локальные записи сохранены без изменений.'}}
+
 }
 
 function ExpenseEditor({row,rows,onSave,onClose}){
  const modal=useRef(null),titleInput=useRef(null);const today=moscowToday();
  const [draft,setDraft]=useState(()=>row?{...row,amount:String(row.cents/100).replace('.',',')}:{title:'',amount:'',date:today,category:'content',marketplace:'common',scope:'business',target:'',comment:''});
- const [error,setError]=useState('');
+ const [error,setError]=useState(''),[busy,setBusy]=useState(false);
  useEffect(()=>{const dialog=modal.current;dialog.showModal();titleInput.current?.focus();return()=>dialog.close()},[]);
  const set=(key,value)=>{setDraft(current=>({...current,[key]:value}));setError('')};
  const targets=[...new Set(rows.filter(item=>item.scope===draft.scope&&item.target).map(item=>item.target))];
- function submit(event){
-  event.preventDefault();const cents=amountInCents(draft.amount);
+ async function submit(event){
+  event.preventDefault();if(busy)return;const cents=amountInCents(draft.amount);
   if(cents===null){setError('Укажите сумму больше нуля, не более двух знаков после запятой.');return}
   if(!draft.title.trim()){setError('Укажите название расхода.');return}
   if(!draft.date||draft.date>today){setError('Дата расхода не должна быть позже сегодня.');return}
   if(draft.scope!=='business'&&!draft.target.trim()){setError(draft.scope==='product'?'Укажите товар.':'Укажите поставку.');return}
-  onSave({id:row?.id||crypto.randomUUID(),date:draft.date,title:draft.title.trim(),cents,category:draft.category,
-   marketplace:draft.marketplace,scope:draft.scope,target:draft.scope==='business'?'':draft.target.trim(),comment:draft.comment.trim()});
+  setBusy(true);try{await onSave({id:row?.id||crypto.randomUUID(),date:draft.date,title:draft.title.trim(),cents,category:draft.category,
+   marketplace:draft.marketplace,scope:draft.scope,target:draft.scope==='business'?'':draft.target.trim(),comment:draft.comment.trim()});}catch(error){setError(error.message||'Не удалось сохранить расход. Повторите попытку.')}finally{setBusy(false)}
  }
- return <dialog className="expense-dialog" ref={modal} aria-labelledby="expense-editor-title" onCancel={onClose} onClick={event=>{if(event.target===event.currentTarget)onClose()}}>
+ return <dialog className="expense-dialog" ref={modal} aria-labelledby="expense-editor-title" onCancel={event=>{if(busy)event.preventDefault();else onClose()}} onClick={event=>{if(!busy&&event.target===event.currentTarget)onClose()}}>
   <form onSubmit={submit}>
-   <div className="expense-dialog-heading"><div><h2 id="expense-editor-title">{row?'Редактировать расход':'Новый расход'}</h2></div><button type="button" className="expense-icon-button" aria-label="Закрыть форму" onClick={onClose}><X size={20}/></button></div>
+   <div className="expense-dialog-heading"><div><h2 id="expense-editor-title">{row?'Редактировать расход':'Новый расход'}</h2></div><button type="button" className="expense-icon-button" aria-label="Закрыть форму" disabled={busy} onClick={onClose}><X size={20}/></button></div>
    <div className="expense-form-grid">
     <label className="field expense-form-wide">Название<input ref={titleInput} required maxLength={160} value={draft.title} onChange={event=>set('title',event.target.value)} placeholder="Например, дизайн карточки товара"/></label>
     <label className="field">Сумма, ₽<input required inputMode="decimal" maxLength={15} value={draft.amount} onChange={event=>set('amount',event.target.value)} placeholder="0,00"/></label>
@@ -52,44 +50,61 @@ function ExpenseEditor({row,rows,onSave,onClose}){
     <label className="field expense-form-wide">Комментарий <textarea rows={3} maxLength={1000} value={draft.comment} onChange={event=>set('comment',event.target.value)} placeholder="Необязательно"/></label>
    </div>
    {error&&<p className="notice" role="alert">{error}</p>}
-   <div className="expense-dialog-actions"><button type="button" onClick={onClose}>Отмена</button><button type="submit" className="primary">{row?'Сохранить изменения':'Добавить расход'}</button></div>
+   <div className="expense-dialog-actions"><button type="button" disabled={busy} onClick={onClose}>Отмена</button><button type="submit" disabled={busy} className="primary">{busy?'Сохранение…':row?'Сохранить изменения':'Добавить расход'}</button></div>
   </form>
  </dialog>;
 }
 function DeleteExpense({row,onDelete,onClose}){
+ const [busy,setBusy]=useState(false),[error,setError]=useState('');
+ async function remove(){if(busy)return;setBusy(true);setError('');try{await onDelete(row.id)}catch(error){setError(error.message||'Не удалось удалить расход. Повторите попытку.')}finally{setBusy(false)}}
  const modal=useRef(null),cancelButton=useRef(null);useEffect(()=>{const dialog=modal.current;dialog.showModal();cancelButton.current?.focus();return()=>dialog.close()},[]);
- return <dialog className="expense-dialog expense-delete-dialog" ref={modal} aria-labelledby="expense-delete-title" onCancel={onClose}>
+ return <dialog className="expense-dialog expense-delete-dialog" ref={modal} aria-labelledby="expense-delete-title" onCancel={event=>{if(busy)event.preventDefault();else onClose()}}>
   <h2 id="expense-delete-title">Удалить расход?</h2><p>{row.title}</p><strong>{money(row.cents)}</strong>
-  <div className="expense-dialog-actions"><button ref={cancelButton} onClick={onClose}>Отмена</button><button className="expense-danger" onClick={()=>onDelete(row.id)}>Удалить расход</button></div>
+  <p role="alert">{error}</p><div className="expense-dialog-actions"><button disabled={busy} ref={cancelButton} onClick={onClose}>Отмена</button><button disabled={busy} className="expense-danger" onClick={remove}>{busy?'Удаление…':'Удалить расход'}</button></div>
  </dialog>;
 }
 
-export default function OperatingExpenses({userId}){
+export default function OperatingExpenses({userId,api}){
  // Retain the original storage key to preserve existing user-entered records.
  const today=moscowToday(),key='isk:operating-expenses-demo:v1:'+userId;
- const [initial]=useState(()=>readExpenses(key));const [rows,setRows]=useState(initial.rows),[storageError,setStorageError]=useState(initial.warning);
+ const [rows,setRows]=useState([]),[storageError,setStorageError]=useState(''),[loading,setLoading]=useState(true),[loadError,setLoadError]=useState(''),[retry,setRetry]=useState(0);
+ useEffect(()=>{
+  let cancelled=false;setLoading(true);setLoadError('');
+  async function load(){
+   try{
+    let result=await api('/expenses');
+    const legacy=readExpenses(key);
+    if(legacy.rows.length){
+     for(let i=0;i<legacy.rows.length;i+=1000)result=await api('/expenses/import',{rows:legacy.rows.slice(i,i+1000)});
+    }
+    // Remove only after successful server confirmation; failures keep the backup.
+    if(!legacy.warning){try{localStorage.removeItem(key)}catch{}}
+    if(!cancelled){setRows(result.items);setStorageError(legacy.warning)}
+   }catch(error){if(!cancelled)setLoadError('Не удалось загрузить или перенести расходы: '+error.message+' Записи в браузере сохранены. Повторите попытку.')}
+   finally{if(!cancelled)setLoading(false)}
+  }
+  load();return()=>{cancelled=true};
+ },[key,api,retry]);
  const [filters,setFilters]=useState({query:'',from:today.slice(0,7)+'-01',to:today,category:'all',marketplace:'all',scope:'all'});
  const [editor,setEditor]=useState(null),[deleting,setDeleting]=useState(null),[message,setMessage]=useState('');
  const setFilter=(key,value)=>setFilters(current=>({...current,[key]:value}));
- function commit(next){
-  setRows(next);
-  try{localStorage.setItem(key,JSON.stringify({version:2,rows:next}));setStorageError('')}
-  catch{setStorageError('Браузер не разрешил сохранить расходы. Изменения доступны до перезагрузки страницы.')}
- }
  const invalidRange=Boolean(filters.from&&filters.to&&filters.from>filters.to);
  const visible=invalidRange?[]:rows.filter(row=>matchesExpense(row,filters)).sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
  const totals=expenseTotals(visible);
  const breakdown=Object.entries(totals.categories).sort((a,b)=>b[1]-a[1]);
- function save(row){
-  const exists=rows.some(item=>item.id===row.id);commit(exists?rows.map(item=>item.id===row.id?row:item):[row,...rows]);setEditor(null);
+ async function save(row){
+  const exists=rows.some(item=>item.id===row.id);
+  const saved=await api(exists?'/expenses/'+encodeURIComponent(row.id):'/expenses',row,exists?'PUT':'POST');
+  setRows(current=>exists?current.map(item=>item.id===saved.id?saved:item):[saved,...current]);setEditor(null);
   setMessage((exists?'Изменения сохранены.':'Расход добавлен.')+(matchesExpense(row,filters)?'':' Запись не входит в выбранные фильтры.'));
  }
- function remove(id){commit(rows.filter(row=>row.id!==id));setDeleting(null);setMessage('Расход удалён.')}
+ async function remove(id){await api('/expenses/'+encodeURIComponent(id),{},'DELETE');setRows(current=>current.filter(row=>row.id!==id));setDeleting(null);setMessage('Расход удалён.')}
  function resetFilters(){setFilters({query:'',from:'',to:'',category:'all',marketplace:'all',scope:'all'})}
  const actions=row=><div className="expense-row-actions"><button className="expense-icon-button" aria-label={'Редактировать '+row.title} onClick={()=>setEditor({row})}><Pencil size={16}/></button><button className="expense-icon-button expense-delete-button" aria-label={'Удалить '+row.title} onClick={()=>setDeleting(row)}><Trash2 size={16}/></button></div>;
  return <div className="operating-expenses">
-  <div className="expense-page-heading"><div><div className="expense-title-row"><h1>Операционные расходы</h1></div><p>Упаковка, контент и другие расходы на работу бизнеса.</p></div><button className="primary" onClick={()=>{setEditor({row:null});setMessage('')}}><Plus size={18}/>Добавить расход</button></div>
-  <div className="expense-storage-note"><Info size={18}/><span>Записи сохраняются только в этом браузере.</span></div>
+  <div className="expense-page-heading"><div><div className="expense-title-row"><h1>Операционные расходы</h1></div><p>Упаковка, контент и другие расходы на работу бизнеса.</p></div><button className="primary" disabled={loading||Boolean(loadError)} onClick={()=>{setEditor({row:null});setMessage('')}}><Plus size={18}/>Добавить расход</button></div>
+  <div className="expense-storage-note"><Info size={18}/><span>Расходы сохраняются в ИСК и доступны на других устройствах после входа.</span></div>
+  {loading&&<p role="status">Загрузка расходов…</p>}{loadError&&<div className="notice" role="alert">{loadError} <button onClick={()=>setRetry(value=>value+1)}>Повторить</button></div>}
   {storageError&&<p className="notice" role="status">{storageError}</p>}{message&&<div className="expense-feedback" role="status">{message}<button className="expense-icon-button" aria-label="Скрыть сообщение" onClick={()=>setMessage('')}><X size={16}/></button></div>}
   <section className="panel expense-filters" aria-label="Фильтры расходов">
    <label className="field expense-query">Поиск<span className="expense-search-input"><Search size={16}/><input aria-label="Поиск расходов" value={filters.query} onChange={event=>setFilter('query',event.target.value)} placeholder="Название, товар или поставка"/></span></label>
@@ -103,7 +118,7 @@ export default function OperatingExpenses({userId}){
   <div className="expense-metrics"><Metric label="Всего расходов" value={totals.total} format={money} icon={ReceiptText} note={visible.length+' записей по фильтрам'}/><Metric label="На товары" value={totals.product} format={money} icon={Package}/><Metric label="На поставки" value={totals.shipment} format={money} icon={Box}/><Metric label="На весь бизнес" value={totals.business} format={money} icon={BriefcaseBusiness}/></div>
   <div className="expense-content">
    <section className="panel expense-journal" aria-labelledby="expense-journal-title"><div className="expense-panel-heading"><h2 id="expense-journal-title">Журнал расходов</h2><span>{visible.length} записей</span></div>
-    {!visible.length?<div className="expense-empty"><ReceiptText size={32}/><h3>{rows.length?'Нет расходов по фильтрам':'Расходов пока нет'}</h3><p>{rows.length?'Измените период или условия поиска.':'Добавьте первый расход.'}</p><button onClick={rows.length?resetFilters:()=>setEditor({row:null})}>{rows.length?'Показать все расходы':'Добавить расход'}</button></div>:<>
+    {!visible.length?<div className="expense-empty"><ReceiptText size={32}/><h3>{loading?'Загрузка расходов…':loadError?'Журнал недоступен':rows.length?'Нет расходов по фильтрам':'Расходов пока нет'}</h3><p>{rows.length?'Измените период или условия поиска.':'Добавьте первый расход.'}</p><button disabled={loading||Boolean(loadError)} onClick={rows.length?resetFilters:()=>setEditor({row:null})}>{rows.length?'Показать все расходы':'Добавить расход'}</button></div>:<>
      <div className="expense-desktop-table"><ScrollTable label="Журнал операционных расходов"><table><thead><tr><th>Дата</th><th>Расход</th><th>Маркетплейс</th><th className="expense-amount">Сумма</th><th><span className="expense-sr-only">Действия</span></th></tr></thead><tbody>{visible.map(row=><tr key={row.id}><td className="expense-date-cell"><time dateTime={row.date}>{date(row.date)}</time></td><td><strong className="expense-row-title">{row.title}</strong><span className={categoryClass(row.category)}>{categories[row.category]}</span><small className="expense-target">{row.scope==='business'?'Весь бизнес':scopes[row.scope]+': '+row.target}</small>{row.comment&&<small className="expense-comment">{row.comment}</small>}</td><td><Marketplace value={row.marketplace}/></td><td className="expense-amount"><strong>{money(row.cents)}</strong></td><td>{actions(row)}</td></tr>)}</tbody></table></ScrollTable></div>
      <ul className="expense-mobile-list">{visible.map(row=><li key={row.id}><div className="expense-mobile-top"><time dateTime={row.date}>{date(row.date)}</time><Marketplace value={row.marketplace}/></div><strong className="expense-row-title">{row.title}</strong><span className={categoryClass(row.category)}>{categories[row.category]}</span><p className="expense-target">{row.scope==='business'?'Весь бизнес':scopes[row.scope]+': '+row.target}</p>{row.comment&&<p className="expense-comment">{row.comment}</p>}<div className="expense-mobile-bottom"><strong>{money(row.cents)}</strong>{actions(row)}</div></li>)}</ul>
     </>}
