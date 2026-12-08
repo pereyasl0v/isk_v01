@@ -1,4 +1,4 @@
-import OperatingExpensesDemo from './OperatingExpensesDemo';
+import OperatingExpenses from './OperatingExpenses';
 import AccountRefresh from './AccountRefresh';
 import useWbAnalyticsData from './useWbAnalyticsData';
 import {wbAccountPeriod,wbAccountUpdatedAt} from './wb-overview-period.mjs';
@@ -898,7 +898,7 @@ function App(){
      <Route path="/admin/users" element={me.user.role==='admin'?<AdminUsers/>:<Navigate to="/" replace/>}/>
      <Route path="/" element={<RequireOzon><Overview key={me.active_account_id}/></RequireOzon>}/>
      <Route path="/digitization" element={<RequireOzon><DigitizationCached key={me.active_account_id} state={state?.account_id===me.active_account_id?state:null} digi={digi} act={act}/></RequireOzon>}/>
-     <Route path="/expenses" element={<OperatingExpensesDemo key={me.user.id||me.user.username} userId={me.user.id||me.user.username}/>}/>
+     <Route path="/expenses" element={<OperatingExpenses key={me.user.id||me.user.username} userId={me.user.id||me.user.username}/>}/>
      <Route path="/barcodes" element={<BarcodeGenerator/>}/>
      <Route path="/market-calculator" element={<MarketPage/>}/>
      <Route path="/purchase-shipments" element={<PurchaseShipments/>}/>

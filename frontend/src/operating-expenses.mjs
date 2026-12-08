@@ -8,7 +8,7 @@ export function amountInCents(value){
  const [whole,fraction='']=text.split('.');const cents=Number(whole)*100+Number(fraction.padEnd(2,'0'));
  return cents>0?cents:null;
 }
-export function demoExpenses(today=moscowToday()){
+function originalSamples(today){
  const month=today.slice(0,7),day=Number(today.slice(8));
  const at=n=>`${month}-${String(Math.min(day,n)).padStart(2,'0')}`;
  return [
@@ -18,6 +18,16 @@ export function demoExpenses(today=moscowToday()){
   {id:'sample-labels',date:at(5),title:'Печать этикеток',cents:65000,category:'packaging',marketplace:'ozon',scope:'shipment',target:'8 контейнер',comment:'Пример дополнительного расхода по поставке.'},
   {id:'sample-service',date:at(3),title:'Бухгалтерская консультация',cents:150000,category:'services',marketplace:'common',scope:'business',target:'',comment:''},
  ];
+}
+// The sample release shipped on 2026-12-08. Strict comparison preserves any
+// record the user edited, including its date, as well as all custom IDs.
+export function removeOriginalSamples(rows){
+ const examples=new Map(originalSamples('2026-12-08').map(row=>[row.id,row]));
+ return rows.filter(row=>{
+  const sample=examples.get(row.id);
+  return !sample||Object.keys(row).length!==Object.keys(sample).length
+   ||Object.keys(sample).some(key=>row[key]!==sample[key]);
+ });
 }
 export function matchesExpense(row,filters){
  const query=filters.query.trim().toLocaleLowerCase('ru-RU');
