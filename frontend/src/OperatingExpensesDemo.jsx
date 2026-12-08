@@ -54,10 +54,10 @@ function ExpenseEditor({row,rows,onSave,onClose}){
  </dialog>;
 }
 function DeleteExpense({row,onDelete,onClose}){
- const modal=useRef(null);useEffect(()=>{const dialog=modal.current;dialog.showModal();return()=>dialog.close()},[]);
+ const modal=useRef(null),cancelButton=useRef(null);useEffect(()=>{const dialog=modal.current;dialog.showModal();cancelButton.current?.focus();return()=>dialog.close()},[]);
  return <dialog className="expense-dialog expense-delete-dialog" ref={modal} aria-labelledby="expense-delete-title" onCancel={onClose}>
   <h2 id="expense-delete-title">Удалить расход?</h2><p>{row.title}</p><strong>{money(row.cents)}</strong>
-  <div className="expense-dialog-actions"><button autoFocus onClick={onClose}>Отмена</button><button className="expense-danger" onClick={()=>onDelete(row.id)}>Удалить расход</button></div>
+  <div className="expense-dialog-actions"><button ref={cancelButton} onClick={onClose}>Отмена</button><button className="expense-danger" onClick={()=>onDelete(row.id)}>Удалить расход</button></div>
  </dialog>;
 }
 

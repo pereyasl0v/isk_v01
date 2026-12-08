@@ -58,7 +58,7 @@ button.expense-delete-button{color:#b18c83}button.expense-delete-button:hover{ba
 .expense-empty>svg{margin:0 auto 15px}.expense-empty h3{margin:0 0 9px;font-size:15px;color:#4f705a}.expense-empty p{font-size:12px;line-height:1.6;margin:0 0 18px}
 .expense-mobile-list{display:none}
 .expense-sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.expense-dialog{width:min(580px,calc(100% - 32px));max-height:calc(100vh - 40px);max-height:calc(100dvh - 40px);overflow-y:auto;border:1px solid #dbe6dd;border-radius:18px;background:#fff;padding:27px;color:#263e2e;box-shadow:0 24px 80px #173e2b30}
+.expense-dialog{position:fixed;inset:0;margin:auto;height:fit-content;width:min(580px,calc(100% - 32px));max-height:calc(100vh - 40px);max-height:calc(100dvh - 40px);overflow-y:auto;border:1px solid #dbe6dd;border-radius:18px;background:#fff;padding:27px;color:#263e2e;box-shadow:0 24px 80px #173e2b30}
 .expense-dialog::backdrop{background:#193b2d66;backdrop-filter:blur(2px)}
 .expense-dialog-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:24px}
 .expense-dialog-eyebrow{font-size:9px;letter-spacing:1.7px;color:#7b9b86}
