@@ -98,3 +98,6 @@ body:has(.expense-dialog[open]){overflow:hidden}
 .expense-receipt-links a{display:inline-flex;align-items:center;gap:5px;max-width:200px;min-width:0;padding:5px 8px;border:1px solid #d5e5db;border-radius:6px;background:#edf5ef;font-size:11px;color:#285d40}
 .expense-receipt-links a svg{flex-shrink:0}
 .expense-receipt-links a span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+
+.expense-drop-zone{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;margin-top:12px;padding:13px 10px;border:1px dashed #b5cfc0;border-radius:9px;background:#f7faf8;color:#527660;text-align:center;cursor:pointer;transition:background .15s,border-color .15s}
+.expense-drop-zone svg{flex-shrink:0}.expense-drop-zone span{display:grid;gap:4px;min-width:0}.expense-drop-zone strong{font-size:12px;font-weight:600}.expense-drop-zone small{font-size:11px;line-height:1.5;color:#6b8273}.expense-drop-zone:hover:not(:disabled),.expense-drop-zone.is-dragging{border-color:#468f6a;background:#e5f3ea;color:#174f40}.expense-drop-zone:disabled{opacity:.6;cursor:default}

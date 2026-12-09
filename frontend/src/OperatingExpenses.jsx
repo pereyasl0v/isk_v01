@@ -21,6 +21,17 @@ function readExpenses(key){
 }
 
 const receiptAccept='.pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,.doc,.docx,.xls,.xlsx,.xml,.txt,.csv';
+const clipboardImageExtensions={'image/png':'.png','image/jpeg':'.jpg','image/webp':'.webp','image/heic':'.heic','image/heif':'.heif'};
+function transferFiles(transfer){
+ const files=Array.from(transfer?.files||[]);
+ return files.length?files:Array.from(transfer?.items||[]).filter(item=>item.kind==='file').map(item=>item.getAsFile()).filter(Boolean);
+}
+function pastedReceipt(file){
+ const extension=clipboardImageExtensions[file.type];
+ return extension&&(!file.name||/^image\.[a-z0-9]+$/i.test(file.name)||!receiptAccept.split(',').includes('.'+file.name.split('.').pop().toLowerCase()))
+  ?new File([file],'Скриншот-'+crypto.randomUUID()+extension,{type:file.type,lastModified:file.lastModified}):file;
+}
+function carriesFiles(transfer){return Array.from(transfer?.types||[]).includes('Files')||Array.from(transfer?.items||[]).some(item=>item.kind==='file')||Boolean(transfer?.files?.length)}
 const fileSize=size=>size<1024*1024?Math.max(1,Math.round(size/1024))+' КБ':new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1}).format(size/1024/1024)+' МБ';
 const receiptUrl=(expense,id)=>'/api/expenses/'+encodeURIComponent(expense)+'/documents/'+encodeURIComponent(id);
 function ReceiptLinks({row}){
@@ -33,19 +44,50 @@ async function uploadReceipt(expense,item){
 }
 
 function ExpenseEditor({row,rows,onSave,onClose}){
- const modal=useRef(null),titleInput=useRef(null),fileInput=useRef(null),form=useRef(null),confirmModal=useRef(null),continueButton=useRef(null),outsidePress=useRef(false);const today=moscowToday();
+ const modal=useRef(null),titleInput=useRef(null),fileInput=useRef(null),form=useRef(null),confirmModal=useRef(null),continueButton=useRef(null),outsidePress=useRef(false),dragDepth=useRef(0);const today=moscowToday();
  const [draft,setDraft]=useState(()=>row?{...row,amount:String(row.cents/100).replace('.',',')}:{title:'',amount:'',date:today,category:'content',marketplace:'common',scope:'business',target:'',comment:''});
  const initialDraft=useRef(draft);
+ const [dragging,setDragging]=useState(false);
  const [error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [expenseId]=useState(()=>row?.id||crypto.randomUUID()),[files,setFiles]=useState([]),[removed,setRemoved]=useState([]);
  const documents=rows.find(item=>item.id===expenseId)?.documents||row?.documents||[];
  const savedDocuments=documents.filter(item=>!removed.includes(item.id));
  const pending=files.filter(item=>!documents.some(doc=>doc.id===item.id));
  function selectFiles(event){
-  const chosen=Array.from(event.target.files||[]);event.target.value='';if(busy)return;
+  const chosen=Array.from(event.target.files||[]);event.target.value='';addFiles(chosen);
+ }
+ function pasteFiles(event){
+  const chosen=transferFiles(event.clipboardData);
+  if(!chosen.length)return;
+  event.preventDefault();
+  if(!busy&&!confirmModal.current.open)addFiles(chosen.map(pastedReceipt));
+ }
+ function dragEnter(event){
+  if(!carriesFiles(event.dataTransfer))return;
+  event.preventDefault();
+  dragDepth.current+=1;
+  if(!busy&&!confirmModal.current.open)setDragging(true);
+ }
+ function dragOver(event){
+  if(!carriesFiles(event.dataTransfer))return;
+  event.preventDefault();event.dataTransfer.dropEffect=busy||confirmModal.current.open?'none':'copy';
+ }
+ function dragLeave(){
+  dragDepth.current=Math.max(0,dragDepth.current-1);
+  if(!dragDepth.current)setDragging(false);
+ }
+ function dropFiles(event){
+  dragDepth.current=0;setDragging(false);
+  if(!carriesFiles(event.dataTransfer))return;
+  event.preventDefault();
+  if(!busy&&!confirmModal.current.open)addFiles(transferFiles(event.dataTransfer));
+ }
+ function addFiles(chosen){
+  if(busy||!chosen.length)return;
   if(chosen.some(file=>!file.size||file.size>15*1024*1024)){setError('Выберите непустые файлы размером до 15 МБ каждый.');return}
   if(chosen.some(file=>file.name.length>180||!receiptAccept.split(',').includes('.'+file.name.split('.').pop().toLowerCase()))){setError('Выберите PDF, фотографию или документ с чеком. Имя файла — до 180 символов.');return}
-  const unique=chosen.filter(file=>!files.some(item=>item.file.name===file.name&&item.file.size===file.size&&item.file.lastModified===file.lastModified));
+  const sameFile=(a,b)=>a.name===b.name&&a.size===b.size&&a.lastModified===b.lastModified;
+  const unique=chosen.filter((file,index)=>!files.some(item=>sameFile(item.file,file))&&!chosen.slice(0,index).some(other=>sameFile(other,file)));
   if(savedDocuments.length+pending.length+unique.length>10){setError('К расходу можно прикрепить максимум 10 файлов.');return}
   setFiles(current=>[...current,...unique.map(file=>({id:crypto.randomUUID(),file}))]);setError('');
  }
@@ -76,7 +118,7 @@ function ExpenseEditor({row,rows,onSave,onClose}){
    marketplace:draft.marketplace,scope:draft.scope,target:draft.scope==='business'?'':draft.target.trim(),comment:draft.comment.trim()},files,removed);}catch(error){setError(error.message||'Не удалось сохранить расход. Повторите попытку.')}finally{setBusy(false)}
  }
  return <>
- <dialog className="expense-dialog" ref={modal} aria-labelledby="expense-editor-title" onCancel={event=>{if(event.target!==event.currentTarget)return;event.preventDefault();requestClose()}} onPointerDown={event=>{outsidePress.current=isOutside(event)}} onClick={event=>{const outside=outsidePress.current&&isOutside(event);outsidePress.current=false;if(outside)requestClose()}}>
+ <dialog className="expense-dialog" ref={modal} aria-labelledby="expense-editor-title" onPaste={pasteFiles} onDragEnter={dragEnter} onDragOver={dragOver} onDragLeave={dragLeave} onDrop={dropFiles} onCancel={event=>{if(event.target!==event.currentTarget)return;event.preventDefault();requestClose()}} onPointerDown={event=>{outsidePress.current=isOutside(event)}} onClick={event=>{const outside=outsidePress.current&&isOutside(event);outsidePress.current=false;if(outside)requestClose()}}>
   <form ref={form} onSubmit={submit}>
    <div className="expense-dialog-heading"><div><h2 id="expense-editor-title">{row?'Редактировать расход':'Новый расход'}</h2></div><button type="button" className="expense-icon-button" aria-label="Закрыть форму" disabled={busy} onClick={requestClose}><X size={20}/></button></div>
    <div className="expense-form-grid">
@@ -91,6 +133,9 @@ function ExpenseEditor({row,rows,onSave,onClose}){
    </div>
    <section className="expense-receipts" aria-label="Чеки и документы">
     <div className="expense-receipts-heading"><h3>Чеки и документы</h3><button type="button" className="expense-attach-button" disabled={busy} onClick={()=>fileInput.current?.click()}><Paperclip size={16}/>Прикрепить файлы</button><input ref={fileInput} hidden type="file" multiple accept={receiptAccept} aria-label="Прикрепить чеки" disabled={busy} onChange={selectFiles}/></div>
+    <button type="button" className={'expense-drop-zone'+(dragging?' is-dragging':'')} disabled={busy} onClick={()=>fileInput.current?.click()}>
+     <Paperclip size={18}/><span><strong>{dragging?'Отпустите файлы, чтобы прикрепить':'Перетащите файлы сюда'}</strong><small>или вставьте фото / скриншот через Ctrl+V (⌘+V на Mac)</small></span>
+    </button>
     <p className="expense-receipt-hint">PDF, фото или документы · до 15 МБ каждый · не более 10 файлов</p>
     {(savedDocuments.length>0||pending.length>0)&&<ul className="expense-receipt-list">
      {savedDocuments.map(doc=><li key={doc.id}><Paperclip size={16}/><a href={receiptUrl(expenseId,doc.id)} target="_blank" rel="noopener noreferrer" title={doc.name}>{doc.name}</a><small>{fileSize(doc.size)}</small><button type="button" className="expense-icon-button" disabled={busy} aria-label={'Убрать '+doc.name} onClick={()=>{setRemoved(current=>[...current,doc.id]);setFiles(current=>current.filter(item=>item.id!==doc.id))}}><X size={16}/></button></li>)}
