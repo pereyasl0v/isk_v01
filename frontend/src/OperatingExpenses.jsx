@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {Box,BriefcaseBusiness,ChartNoAxesColumn,Info,Package,Pencil,Plus,ReceiptText,Search,Trash2,X} from 'lucide-react';
+import {Box,BriefcaseBusiness,ChartNoAxesColumn,Info,Paperclip,Package,Pencil,Plus,ReceiptText,Search,Trash2,X} from 'lucide-react';
 import {Metric} from './DigitizationLayout';
 import ScrollTable from './ScrollTable';
 import {amountInCents,categories,removeOriginalSamples,expenseTotals,marketplaces,matchesExpense,moscowToday,scopes,validExpense} from './operating-expenses.mjs';
@@ -20,10 +20,34 @@ function readExpenses(key){
 
 }
 
+const receiptAccept='.pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,.doc,.docx,.xls,.xlsx,.xml,.txt,.csv';
+const fileSize=size=>size<1024*1024?Math.max(1,Math.round(size/1024))+' КБ':new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1}).format(size/1024/1024)+' МБ';
+const receiptUrl=(expense,id)=>'/api/expenses/'+encodeURIComponent(expense)+'/documents/'+encodeURIComponent(id);
+function ReceiptLinks({row}){
+ return row.documents?.length?<div className="expense-receipt-links">{row.documents.map(doc=><a key={doc.id} href={receiptUrl(row.id,doc.id)} target="_blank" rel="noopener noreferrer" title={doc.name}><Paperclip size={13}/><span>{doc.name}</span></a>)}</div>:null;
+}
+async function uploadReceipt(expense,item){
+ const response=await fetch('/api/expenses/'+encodeURIComponent(expense)+'/documents',{
+  method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/octet-stream','X-Local-App':'fbo','X-File-Name':encodeURIComponent(item.file.name),'X-Upload-Id':item.id},body:item.file});
+ const data=await response.json();if(!response.ok)throw new Error(data.detail||'Не удалось загрузить чек.');return data;
+}
+
 function ExpenseEditor({row,rows,onSave,onClose}){
- const modal=useRef(null),titleInput=useRef(null);const today=moscowToday();
+ const modal=useRef(null),titleInput=useRef(null),fileInput=useRef(null);const today=moscowToday();
  const [draft,setDraft]=useState(()=>row?{...row,amount:String(row.cents/100).replace('.',',')}:{title:'',amount:'',date:today,category:'content',marketplace:'common',scope:'business',target:'',comment:''});
  const [error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const [expenseId]=useState(()=>row?.id||crypto.randomUUID()),[files,setFiles]=useState([]),[removed,setRemoved]=useState([]);
+ const documents=rows.find(item=>item.id===expenseId)?.documents||row?.documents||[];
+ const savedDocuments=documents.filter(item=>!removed.includes(item.id));
+ const pending=files.filter(item=>!documents.some(doc=>doc.id===item.id));
+ function selectFiles(event){
+  const chosen=Array.from(event.target.files||[]);event.target.value='';if(busy)return;
+  if(chosen.some(file=>!file.size||file.size>15*1024*1024)){setError('Выберите непустые файлы размером до 15 МБ каждый.');return}
+  if(chosen.some(file=>file.name.length>180||!receiptAccept.split(',').includes('.'+file.name.split('.').pop().toLowerCase()))){setError('Выберите PDF, фотографию или документ с чеком. Имя файла — до 180 символов.');return}
+  const unique=chosen.filter(file=>!files.some(item=>item.file.name===file.name&&item.file.size===file.size&&item.file.lastModified===file.lastModified));
+  if(savedDocuments.length+pending.length+unique.length>10){setError('К расходу можно прикрепить максимум 10 файлов.');return}
+  setFiles(current=>[...current,...unique.map(file=>({id:crypto.randomUUID(),file}))]);setError('');
+ }
  useEffect(()=>{const dialog=modal.current;dialog.showModal();titleInput.current?.focus();return()=>dialog.close()},[]);
  const set=(key,value)=>{setDraft(current=>({...current,[key]:value}));setError('')};
  const targets=[...new Set(rows.filter(item=>item.scope===draft.scope&&item.target).map(item=>item.target))];
@@ -33,8 +57,8 @@ function ExpenseEditor({row,rows,onSave,onClose}){
   if(!draft.title.trim()){setError('Укажите название расхода.');return}
   if(!draft.date||draft.date>today){setError('Дата расхода не должна быть позже сегодня.');return}
   if(draft.scope!=='business'&&!draft.target.trim()){setError(draft.scope==='product'?'Укажите товар.':'Укажите поставку.');return}
-  setBusy(true);try{await onSave({id:row?.id||crypto.randomUUID(),date:draft.date,title:draft.title.trim(),cents,category:draft.category,
-   marketplace:draft.marketplace,scope:draft.scope,target:draft.scope==='business'?'':draft.target.trim(),comment:draft.comment.trim()});}catch(error){setError(error.message||'Не удалось сохранить расход. Повторите попытку.')}finally{setBusy(false)}
+  setBusy(true);try{await onSave({id:expenseId,date:draft.date,title:draft.title.trim(),cents,category:draft.category,
+   marketplace:draft.marketplace,scope:draft.scope,target:draft.scope==='business'?'':draft.target.trim(),comment:draft.comment.trim()},files,removed);}catch(error){setError(error.message||'Не удалось сохранить расход. Повторите попытку.')}finally{setBusy(false)}
  }
  return <dialog className="expense-dialog" ref={modal} aria-labelledby="expense-editor-title" onCancel={event=>{if(busy)event.preventDefault();else onClose()}} onClick={event=>{if(!busy&&event.target===event.currentTarget)onClose()}}>
   <form onSubmit={submit}>
@@ -49,6 +73,15 @@ function ExpenseEditor({row,rows,onSave,onClose}){
     {draft.scope!=='business'&&<label className="field expense-form-wide">{draft.scope==='product'?'Товар':'Поставка'}<input aria-label={draft.scope==='product'?'Товар':'Поставка'} list="expense-targets" required maxLength={160} value={draft.target} onChange={event=>set('target',event.target.value)} placeholder={draft.scope==='product'?'Название товара или артикул':'Название поставки'}/><datalist id="expense-targets">{targets.map(value=><option key={value} value={value}/>)}</datalist></label>}
     <label className="field expense-form-wide">Комментарий <textarea rows={3} maxLength={1000} value={draft.comment} onChange={event=>set('comment',event.target.value)} placeholder="Необязательно"/></label>
    </div>
+   <section className="expense-receipts" aria-label="Чеки и документы">
+    <div className="expense-receipts-heading"><h3>Чеки и документы</h3><button type="button" className="expense-attach-button" disabled={busy} onClick={()=>fileInput.current?.click()}><Paperclip size={16}/>Прикрепить файлы</button><input ref={fileInput} hidden type="file" multiple accept={receiptAccept} aria-label="Прикрепить чеки" disabled={busy} onChange={selectFiles}/></div>
+    <p className="expense-receipt-hint">PDF, фото или документы · до 15 МБ каждый · не более 10 файлов</p>
+    {(savedDocuments.length>0||pending.length>0)&&<ul className="expense-receipt-list">
+     {savedDocuments.map(doc=><li key={doc.id}><Paperclip size={16}/><a href={receiptUrl(expenseId,doc.id)} target="_blank" rel="noopener noreferrer" title={doc.name}>{doc.name}</a><small>{fileSize(doc.size)}</small><button type="button" className="expense-icon-button" disabled={busy} aria-label={'Убрать '+doc.name} onClick={()=>{setRemoved(current=>[...current,doc.id]);setFiles(current=>current.filter(item=>item.id!==doc.id))}}><X size={16}/></button></li>)}
+     {pending.map(item=><li key={item.id}><Paperclip size={16}/><span title={item.file.name}>{item.file.name}</span><small>{fileSize(item.file.size)}</small><button type="button" className="expense-icon-button" disabled={busy} aria-label={'Убрать '+item.file.name} onClick={()=>setFiles(current=>current.filter(file=>file.id!==item.id))}><X size={16}/></button></li>)}
+    </ul>}
+    {removed.length>0&&<button type="button" className="expense-receipt-undo" disabled={busy} onClick={()=>setRemoved([])}>Отменить удаление файлов</button>}
+   </section>
    {error&&<p className="notice" role="alert">{error}</p>}
    <div className="expense-dialog-actions"><button type="button" disabled={busy} onClick={onClose}>Отмена</button><button type="submit" disabled={busy} className="primary">{busy?'Сохранение…':row?'Сохранить изменения':'Добавить расход'}</button></div>
   </form>
@@ -59,7 +92,7 @@ function DeleteExpense({row,onDelete,onClose}){
  async function remove(){if(busy)return;setBusy(true);setError('');try{await onDelete(row.id)}catch(error){setError(error.message||'Не удалось удалить расход. Повторите попытку.')}finally{setBusy(false)}}
  const modal=useRef(null),cancelButton=useRef(null);useEffect(()=>{const dialog=modal.current;dialog.showModal();cancelButton.current?.focus();return()=>dialog.close()},[]);
  return <dialog className="expense-dialog expense-delete-dialog" ref={modal} aria-labelledby="expense-delete-title" onCancel={event=>{if(busy)event.preventDefault();else onClose()}}>
-  <h2 id="expense-delete-title">Удалить расход?</h2><p>{row.title}</p><strong>{money(row.cents)}</strong>
+  <h2 id="expense-delete-title">Удалить расход?</h2><p>{row.title}</p><strong>{money(row.cents)}</strong>{row.documents?.length>0&&<p>Прикреплённые чеки тоже будут удалены.</p>}
   <p role="alert">{error}</p><div className="expense-dialog-actions"><button disabled={busy} ref={cancelButton} onClick={onClose}>Отмена</button><button disabled={busy} className="expense-danger" onClick={remove}>{busy?'Удаление…':'Удалить расход'}</button></div>
  </dialog>;
 }
@@ -92,10 +125,26 @@ export default function OperatingExpenses({userId,api}){
  const visible=invalidRange?[]:rows.filter(row=>matchesExpense(row,filters)).sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
  const totals=expenseTotals(visible);
  const breakdown=Object.entries(totals.categories).sort((a,b)=>b[1]-a[1]);
- async function save(row){
+ async function save(row,files=[],removed=[]){
   const exists=rows.some(item=>item.id===row.id);
-  const saved=await api(exists?'/expenses/'+encodeURIComponent(row.id):'/expenses',row,exists?'PUT':'POST');
-  setRows(current=>exists?current.map(item=>item.id===saved.id?saved:item):[saved,...current]);setEditor(null);
+  let saved;
+  try{saved=await api(exists?'/expenses/'+encodeURIComponent(row.id):'/expenses',row,exists?'PUT':'POST')}
+  catch(error){if(!exists&&error.status===409)saved=await api('/expenses/'+encodeURIComponent(row.id),row,'PUT');else throw error}
+  setRows(current=>{
+   const old=current.find(item=>item.id===row.id),next={...saved,documents:old?.documents||[]};
+   return old?current.map(item=>item.id===row.id?next:item):[next,...current];
+  });
+  try{
+   for(const id of removed){
+    await api(receiptUrl(row.id,id).slice(4),{},'DELETE');
+    setRows(current=>current.map(item=>item.id===row.id?{...item,documents:(item.documents||[]).filter(doc=>doc.id!==id)}:item));
+   }
+   for(const file of files){
+    const document=await uploadReceipt(row.id,file);
+    setRows(current=>current.map(item=>item.id===row.id?{...item,documents:[...(item.documents||[]).filter(doc=>doc.id!==document.id),document]}:item));
+   }
+  }catch(error){throw new Error('Расход сохранён, но не все изменения чеков применены. '+error.message+' Повторите сохранение: дубликатов не будет.')}
+  setEditor(null);
   setMessage((exists?'Изменения сохранены.':'Расход добавлен.')+(matchesExpense(row,filters)?'':' Запись не входит в выбранные фильтры.'));
  }
  async function remove(id){await api('/expenses/'+encodeURIComponent(id),{},'DELETE');setRows(current=>current.filter(row=>row.id!==id));setDeleting(null);setMessage('Расход удалён.')}
@@ -119,8 +168,8 @@ export default function OperatingExpenses({userId,api}){
   <div className="expense-content">
    <section className="panel expense-journal" aria-labelledby="expense-journal-title"><div className="expense-panel-heading"><h2 id="expense-journal-title">Журнал расходов</h2><span>{visible.length} записей</span></div>
     {!visible.length?<div className="expense-empty"><ReceiptText size={32}/><h3>{loading?'Загрузка расходов…':loadError?'Журнал недоступен':rows.length?'Нет расходов по фильтрам':'Расходов пока нет'}</h3><p>{rows.length?'Измените период или условия поиска.':'Добавьте первый расход.'}</p><button disabled={loading||Boolean(loadError)} onClick={rows.length?resetFilters:()=>setEditor({row:null})}>{rows.length?'Показать все расходы':'Добавить расход'}</button></div>:<>
-     <div className="expense-desktop-table"><ScrollTable label="Журнал операционных расходов"><table><thead><tr><th>Дата</th><th>Расход</th><th>Маркетплейс</th><th className="expense-amount">Сумма</th><th><span className="expense-sr-only">Действия</span></th></tr></thead><tbody>{visible.map(row=><tr key={row.id}><td className="expense-date-cell"><time dateTime={row.date}>{date(row.date)}</time></td><td><strong className="expense-row-title">{row.title}</strong><span className={categoryClass(row.category)}>{categories[row.category]}</span><small className="expense-target">{row.scope==='business'?'Весь бизнес':scopes[row.scope]+': '+row.target}</small>{row.comment&&<small className="expense-comment">{row.comment}</small>}</td><td><Marketplace value={row.marketplace}/></td><td className="expense-amount"><strong>{money(row.cents)}</strong></td><td>{actions(row)}</td></tr>)}</tbody></table></ScrollTable></div>
-     <ul className="expense-mobile-list">{visible.map(row=><li key={row.id}><div className="expense-mobile-top"><time dateTime={row.date}>{date(row.date)}</time><Marketplace value={row.marketplace}/></div><strong className="expense-row-title">{row.title}</strong><span className={categoryClass(row.category)}>{categories[row.category]}</span><p className="expense-target">{row.scope==='business'?'Весь бизнес':scopes[row.scope]+': '+row.target}</p>{row.comment&&<p className="expense-comment">{row.comment}</p>}<div className="expense-mobile-bottom"><strong>{money(row.cents)}</strong>{actions(row)}</div></li>)}</ul>
+     <div className="expense-desktop-table"><ScrollTable label="Журнал операционных расходов"><table><thead><tr><th>Дата</th><th>Расход</th><th>Маркетплейс</th><th className="expense-amount">Сумма</th><th><span className="expense-sr-only">Действия</span></th></tr></thead><tbody>{visible.map(row=><tr key={row.id}><td className="expense-date-cell"><time dateTime={row.date}>{date(row.date)}</time></td><td><strong className="expense-row-title">{row.title}</strong><span className={categoryClass(row.category)}>{categories[row.category]}</span><small className="expense-target">{row.scope==='business'?'Весь бизнес':scopes[row.scope]+': '+row.target}</small>{row.comment&&<small className="expense-comment">{row.comment}</small>}<ReceiptLinks row={row}/></td><td><Marketplace value={row.marketplace}/></td><td className="expense-amount"><strong>{money(row.cents)}</strong></td><td>{actions(row)}</td></tr>)}</tbody></table></ScrollTable></div>
+     <ul className="expense-mobile-list">{visible.map(row=><li key={row.id}><div className="expense-mobile-top"><time dateTime={row.date}>{date(row.date)}</time><Marketplace value={row.marketplace}/></div><strong className="expense-row-title">{row.title}</strong><span className={categoryClass(row.category)}>{categories[row.category]}</span><p className="expense-target">{row.scope==='business'?'Весь бизнес':scopes[row.scope]+': '+row.target}</p>{row.comment&&<p className="expense-comment">{row.comment}</p>}<ReceiptLinks row={row}/><div className="expense-mobile-bottom"><strong>{money(row.cents)}</strong>{actions(row)}</div></li>)}</ul>
     </>}
    </section>
    <aside className="panel expense-breakdown" aria-labelledby="expense-breakdown-title"><div className="expense-panel-heading"><h2 id="expense-breakdown-title">По категориям</h2><ChartNoAxesColumn size={18}/></div>{breakdown.length?breakdown.map(([category,cents])=><div className="expense-breakdown-row" key={category}><div><span>{categories[category]}</span><strong>{money(cents)}</strong></div><div className="expense-bar"><span className={'expense-bar-'+category} style={{width:100*cents/totals.total+'%'}}/></div><small>{new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1}).format(100*cents/totals.total)}% расходов</small></div>):<p className="muted">Нет данных за выбранный период.</p>}<div className="expense-breakdown-total"><span>Итого</span><strong>{money(totals.total)}</strong></div></aside>

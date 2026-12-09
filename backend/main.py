@@ -32,6 +32,7 @@ from .digitization_cache import combine_digitization_days, download_digitization
 from .product_documents import router as product_documents_router
 from .purchase_shipment_documents import router as purchase_shipment_documents_router
 from .barcode_archive import router as barcode_archive_router
+from .expense_documents import router as expense_documents_router
 from .costing import clean_workspace, parse_legacy_xlsx, calculate_workspace
 from .preliminary_costing import clean_preliminary_cost, calculate_preliminary_cost
 from .sales_delivery import build_sales_with_deliveries, delivered_snapshot
@@ -94,7 +95,7 @@ async def local_guard(request,call_next):
     response.headers['Referrer-Policy']='no-referrer'
     response.headers['X-Frame-Options']='DENY'
     response.headers['Permissions-Policy']='camera=(), microphone=(), geolocation=()'
-    response.headers['Content-Security-Policy']="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+    response.headers.setdefault('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
     return response
 
 
@@ -117,6 +118,7 @@ app.include_router(market_router,dependencies=[Depends(authenticated)])
 app.include_router(product_documents_router)
 app.include_router(purchase_shipment_documents_router)
 app.include_router(barcode_archive_router)
+app.include_router(expense_documents_router)
 
 
 def current(request):

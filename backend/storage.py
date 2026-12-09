@@ -77,6 +77,13 @@ class Store:
                 deleted INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY(user_id,id),
                 FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE)''')
+            c.execute("""CREATE TABLE IF NOT EXISTS expense_documents (
+                user_id TEXT NOT NULL, expense_id TEXT NOT NULL, id TEXT NOT NULL,
+                filename TEXT NOT NULL, byte_size INTEGER NOT NULL, added_at TEXT NOT NULL,
+                sha256 TEXT NOT NULL, ciphertext BLOB NOT NULL,
+                PRIMARY KEY(user_id,expense_id,id),
+                FOREIGN KEY(user_id,expense_id) REFERENCES operating_expenses(user_id,id)
+                    ON DELETE CASCADE)""")
             c.execute('''CREATE TABLE IF NOT EXISTS auth_sessions (
                 token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL,
                 created_at REAL NOT NULL, last_seen REAL NOT NULL, expires_at REAL NOT NULL,
@@ -921,8 +928,13 @@ class Store:
 
     def list_operating_expenses(self,user_id):
         with self.db() as c:
-            return [self._decode_payload(row[0]) for row in c.execute(
+            rows=[self._decode_payload(row[0]) for row in c.execute(
                 'SELECT payload FROM operating_expenses WHERE user_id=? AND deleted=0', (user_id,))]
+            documents={}
+            for expense_id,identity,name,size,at in c.execute(
+                    'SELECT expense_id,id,filename,byte_size,added_at FROM expense_documents WHERE user_id=? ORDER BY added_at,id', (user_id,)):
+                documents.setdefault(expense_id,[]).append({'id':identity,'name':name,'size':size,'added_at':at})
+            return [{**row,'documents':documents[row['id']]} if row['id'] in documents else row for row in rows]
 
     def import_operating_expenses(self,user_id,rows):
         # Insert-only, including tombstones: stale browser copies must never
@@ -948,6 +960,7 @@ class Store:
 
     def delete_operating_expense(self,user_id,expense_id):
         with self.db() as c:
+            c.execute('DELETE FROM expense_documents WHERE user_id=? AND expense_id=?', (user_id,expense_id))
             # Keep only the identity for import deduplication, not deleted content.
             return bool(c.execute("UPDATE operating_expenses SET deleted=1,payload='{}' WHERE user_id=? AND id=?",
                                   (user_id,expense_id)).rowcount)
