@@ -33,8 +33,9 @@ async function uploadReceipt(expense,item){
 }
 
 function ExpenseEditor({row,rows,onSave,onClose}){
- const modal=useRef(null),titleInput=useRef(null),fileInput=useRef(null);const today=moscowToday();
+ const modal=useRef(null),titleInput=useRef(null),fileInput=useRef(null),form=useRef(null),confirmModal=useRef(null),continueButton=useRef(null),outsidePress=useRef(false);const today=moscowToday();
  const [draft,setDraft]=useState(()=>row?{...row,amount:String(row.cents/100).replace('.',',')}:{title:'',amount:'',date:today,category:'content',marketplace:'common',scope:'business',target:'',comment:''});
+ const initialDraft=useRef(draft);
  const [error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [expenseId]=useState(()=>row?.id||crypto.randomUUID()),[files,setFiles]=useState([]),[removed,setRemoved]=useState([]);
  const documents=rows.find(item=>item.id===expenseId)?.documents||row?.documents||[];
@@ -48,7 +49,21 @@ function ExpenseEditor({row,rows,onSave,onClose}){
   if(savedDocuments.length+pending.length+unique.length>10){setError('К расходу можно прикрепить максимум 10 файлов.');return}
   setFiles(current=>[...current,...unique.map(file=>({id:crypto.randomUUID(),file}))]);setError('');
  }
- useEffect(()=>{const dialog=modal.current;dialog.showModal();titleInput.current?.focus();return()=>dialog.close()},[]);
+ useEffect(()=>{const dialog=modal.current,confirmation=confirmModal.current;dialog.showModal();titleInput.current?.focus();return()=>{confirmation.close();dialog.close()}},[]);
+ const hasChanges=Object.keys(initialDraft.current).some(key=>draft[key]!==initialDraft.current[key])||files.length>0||removed.length>0;
+ function requestClose(){
+  if(busy||confirmModal.current.open)return;
+  if(!hasChanges){onClose();return}
+  confirmModal.current.showModal();continueButton.current?.focus();
+ }
+ function continueEditing(){confirmModal.current.close()}
+ function saveAndClose(){continueEditing();form.current?.requestSubmit()}
+ function discardChanges(){continueEditing();onClose()}
+ function isOutside(event){
+  if(event.target!==event.currentTarget)return false;
+  const {left,right,top,bottom}=event.currentTarget.getBoundingClientRect();
+  return event.clientX<left||event.clientX>right||event.clientY<top||event.clientY>bottom;
+ }
  const set=(key,value)=>{setDraft(current=>({...current,[key]:value}));setError('')};
  const targets=[...new Set(rows.filter(item=>item.scope===draft.scope&&item.target).map(item=>item.target))];
  async function submit(event){
@@ -60,9 +75,10 @@ function ExpenseEditor({row,rows,onSave,onClose}){
   setBusy(true);try{await onSave({id:expenseId,date:draft.date,title:draft.title.trim(),cents,category:draft.category,
    marketplace:draft.marketplace,scope:draft.scope,target:draft.scope==='business'?'':draft.target.trim(),comment:draft.comment.trim()},files,removed);}catch(error){setError(error.message||'Не удалось сохранить расход. Повторите попытку.')}finally{setBusy(false)}
  }
- return <dialog className="expense-dialog" ref={modal} aria-labelledby="expense-editor-title" onCancel={event=>{if(event.target!==event.currentTarget)return;event.preventDefault();if(!busy)onClose()}} onClick={event=>{if(!busy&&event.target===event.currentTarget)onClose()}}>
-  <form onSubmit={submit}>
-   <div className="expense-dialog-heading"><div><h2 id="expense-editor-title">{row?'Редактировать расход':'Новый расход'}</h2></div><button type="button" className="expense-icon-button" aria-label="Закрыть форму" disabled={busy} onClick={onClose}><X size={20}/></button></div>
+ return <>
+ <dialog className="expense-dialog" ref={modal} aria-labelledby="expense-editor-title" onCancel={event=>{if(event.target!==event.currentTarget)return;event.preventDefault();requestClose()}} onPointerDown={event=>{outsidePress.current=isOutside(event)}} onClick={event=>{const outside=outsidePress.current&&isOutside(event);outsidePress.current=false;if(outside)requestClose()}}>
+  <form ref={form} onSubmit={submit}>
+   <div className="expense-dialog-heading"><div><h2 id="expense-editor-title">{row?'Редактировать расход':'Новый расход'}</h2></div><button type="button" className="expense-icon-button" aria-label="Закрыть форму" disabled={busy} onClick={requestClose}><X size={20}/></button></div>
    <div className="expense-form-grid">
     <label className="field expense-form-wide">Название<input ref={titleInput} required maxLength={160} value={draft.title} onChange={event=>set('title',event.target.value)} placeholder="Например, дизайн карточки товара"/></label>
     <label className="field">Сумма, ₽<input required inputMode="decimal" maxLength={15} value={draft.amount} onChange={event=>set('amount',event.target.value)} placeholder="0,00"/></label>
@@ -83,9 +99,19 @@ function ExpenseEditor({row,rows,onSave,onClose}){
     {removed.length>0&&<button type="button" className="expense-receipt-undo" disabled={busy} onClick={()=>setRemoved([])}>Отменить удаление файлов</button>}
    </section>
    {error&&<p className="notice" role="alert">{error}</p>}
-   <div className="expense-dialog-actions"><button type="button" disabled={busy} onClick={onClose}>Отмена</button><button type="submit" disabled={busy} className="primary">{busy?'Сохранение…':row?'Сохранить изменения':'Добавить расход'}</button></div>
+   <div className="expense-dialog-actions"><button type="button" disabled={busy} onClick={requestClose}>Отмена</button><button type="submit" disabled={busy} className="primary">{busy?'Сохранение…':row?'Сохранить изменения':'Добавить расход'}</button></div>
   </form>
- </dialog>;
+ </dialog>
+ <dialog className="expense-dialog expense-delete-dialog" ref={confirmModal} aria-labelledby="expense-confirm-title" aria-describedby="expense-confirm-description" onCancel={event=>{event.preventDefault();continueEditing()}}>
+  <h2 id="expense-confirm-title">Вы хотите сохранить изменения?</h2>
+  <p id="expense-confirm-description">У вас есть несохранённые данные. Сохраните расход или продолжите заполнение, чтобы не потерять введённую информацию.</p>
+  <div className="expense-dialog-actions" style={{display:'flex',flexWrap:'wrap'}}>
+   <button type="button" className="expense-danger" onClick={discardChanges}>Не сохранять</button>
+   <button type="button" ref={continueButton} onClick={continueEditing}>Продолжить заполнение</button>
+   <button type="button" className="primary" onClick={saveAndClose}>Сохранить</button>
+  </div>
+ </dialog>
+ </>;
 }
 function DeleteExpense({row,onDelete,onClose}){
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
