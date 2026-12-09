@@ -8,7 +8,7 @@ from backend.wb_analytics import AnalyticsClient, SyncJobs, activity_fresh, refr
 
 def snapshot(start, end):
     return {
-        "start": str(start), "end": str(end), "at": "2026-12-05T18:00:00+00:00",
+        "order_feed_version": 1, "start": str(start), "end": str(end), "at": "2026-12-05T18:00:00+00:00",
         "days": [{"date": str(start + timedelta(days=i)), "orders": 1, "sales": 0, "returns": 0}
                  for i in range((end-start).days+1)],
         "by_item": [{"nmId": "10", "date": str(start), "orders": 1, "sales": 0, "returns": 0}],
@@ -28,7 +28,7 @@ class WbLiveActivityTests(unittest.TestCase):
                   {**base, "srid": "b", "isCancel": False},
                   {**base, "srid": "b", "isCancel": True}]
         with patch.object(client, "fetch", side_effect=[orders, []]):
-            result = client.activity(date(2026, 12, 4), date(2026, 12, 5))
+            result = client.statistics_activity(date(2026, 12, 4), date(2026, 12, 5))
         self.assertEqual(result["days"][-1]["orders"], 2)
         self.assertEqual(result["by_item"][0]["orders"], 2)
         self.assertEqual(result["demand"][0]["orders"], 1)
@@ -79,7 +79,7 @@ class WbLiveActivityTests(unittest.TestCase):
         sale = {'srid':'old','saleID':'R1','date':'2026-12-05T11:00:00',
                 'lastChangeDate':'2026-12-05T12:00:00','nmId':10}
         with patch.object(client,'fetch',side_effect=[[order],[sale,sale]]):
-            result=client.activity(date(2026,12,4),date(2026,12,5))
+            result=client.statistics_activity(date(2026,12,4),date(2026,12,5))
         self.assertEqual(result['history_orders'][0]['id'],'old')
         self.assertEqual(result['history_orders'][0]['number'],'9007199254740993')
         self.assertTrue(result['history_orders'][0]['cancelled'])

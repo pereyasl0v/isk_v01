@@ -9,7 +9,7 @@ export function wbOverviewPeriod(days, now = new Date()) {
 }
 
 export function wbActivityFresh(activity, period, now = new Date()) {
- if (!activity || activity.start > period.from || activity.end < period.to) return false;
+ if (!activity || activity.order_feed_version !== 1 || activity.start > period.from || activity.end < period.to) return false;
  const age = now.getTime() - Date.parse(activity.at);
  return Number.isFinite(age) && age >= 0 && age < WB_ACTIVITY_REFRESH_MS;
 }

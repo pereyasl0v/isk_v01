@@ -16,7 +16,7 @@ export function wbOrderHistory(activity,range,sku='all',names={}){
  const sales=new Map((activity?.history_sales||[]).map(row=>[row.order_id,row]));
  return (activity?.history_orders||[]).filter(row=>row.date.slice(0,10)>=range.from&&row.date.slice(0,10)<=range.to&&(sku==='all'||row.sku===sku))
   .map(row=>{
-   const status=row.cancelled?'cancelled':sales.get(row.id)?.status||'ordered';
+   const status=row.source==='order_feed'&&row.status?row.status:row.cancelled?'cancelled':sales.get(row.id)?.status||'ordered';
    const name=names?.[row.sku]||row.article||row.sku;
    const details=row.size&&row.size!=='0'?`размер ${row.size}`:'';
    return {...row,scheme:row.model||'unknown',status,event_date:row.date,warehouse_name:row.warehouse,

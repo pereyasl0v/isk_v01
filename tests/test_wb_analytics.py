@@ -60,7 +60,7 @@ class WbAnalyticsTests(unittest.TestCase):
              {**product, 'srid': 'b', 'isCancel': True, 'lastChangeDate': day}],
             [{**product, 'saleID': 'S1', 'lastChangeDate': day}],
         ]):
-            result = client.activity(date(2026, 11, 23), date(2026, 11, 24))
+            result = client.statistics_activity(date(2026, 11, 23), date(2026, 11, 24))
         self.assertEqual(result['by_item'], [
             {'nmId': '10', 'date': day, 'orders': 2, 'sales': 1, 'returns': 0},
         ])

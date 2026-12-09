@@ -32,7 +32,7 @@ test('WB requests stale current-day data after ten minutes and when a date is mi
  const {wbOverviewPeriod,wbActivityFresh}=await import('./wb-overview-period.mjs');
  const now=new Date('2026-12-05T18:00:00Z');
  const period=wbOverviewPeriod(14,now);
- const snapshot={start:period.from,end:period.to,at:'2026-12-05T17:50:01Z'};
+ const snapshot={order_feed_version:1,start:period.from,end:period.to,at:'2026-12-05T17:50:01Z'};
  assert.equal(wbActivityFresh(snapshot,period,now),true);
  assert.equal(wbActivityFresh({...snapshot,at:'2026-12-05T17:50:00Z'},period,now),false);
  assert.equal(wbActivityFresh({...snapshot,end:'2026-12-04'},period,now),false);
@@ -75,4 +75,18 @@ test('WB account refresh retains cached history and respects the ninety-day API 
  assert.equal(wbAccountPeriod({start:'2020-01-01'},now).from,'2026-09-10');
  assert.equal(wbAccountUpdatedAt({stocks:{at:'2026-12-08T10:00:00Z'}}),undefined);
  assert.equal(wbAccountUpdatedAt({stocks:{at:'2026-12-08T10:00:00Z'},activity:{at:'2026-12-08T09:00:00Z'}}),'2026-12-08T09:00:00Z');
+});
+
+test('WB backfills the official order feed even when the legacy snapshot is fresh',async()=>{
+ const {wbOverviewPeriod,wbActivityFresh}=await import('./wb-overview-period.mjs');
+ const now=new Date('2026-12-09T15:00:00Z'),period=wbOverviewPeriod(14,now);
+ assert.equal(wbActivityFresh({start:period.from,end:period.to,at:now.toISOString(),history_orders:[]},period,now),false);
+});
+
+test('WB official feed status takes precedence over stale legacy sales status',async()=>{
+ const {wbOrderHistory}=await import('./wb-order-history.mjs');
+ const row={id:'one',sku:'10',date:'2026-12-08T12:00:00',quantity:1,source:'order_feed',status:'sold',cancelled:false};
+ const result=wbOrderHistory({history_orders:[row],history_sales:[{order_id:'one',status:'returned'}]},
+  {from:'2026-12-08',to:'2026-12-08'});
+ assert.equal(result[0].status,'sold');
 });

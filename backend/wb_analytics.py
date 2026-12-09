@@ -14,6 +14,8 @@ STATISTICS = 'https://statistics-api.wildberries.ru/api/v1/supplier'
 PAGE_SIZE = 100000
 KINDS = ('finance', 'stocks', 'activity')
 ACTIVITY_REFRESH_SECONDS = 600
+ORDER_FEED = 'https://seller-analytics-api.wildberries.ru/api/analytics/v1/order-feed'
+ORDER_FEED_VERSION = 1
 
 
 class AnalyticsClient(Wildberries):
@@ -130,7 +132,69 @@ class AnalyticsClient(Wildberries):
                     products[str(item['nmID'])] = name
         return products
 
+    def order_feed(self, start, end):
+        """WB's complete live feed. Period is CURRENT STATUS time, not creation.
+
+        Contract: https://dev.wildberries.ru/api/swagger/yaml/ru/11-analytics.yaml
+        Keep the first snapshotTime unchanged across offset pages.
+        """
+        oldest = today() - timedelta(days=30)
+        if end < oldest:
+            return []
+        first = datetime.combine(max(start, oldest), datetime.min.time(), MOSCOW_TZ)
+        last = min(datetime.combine(end, datetime.max.time(), MOSCOW_TZ), datetime.now(MOSCOW_TZ))
+        period = {'start': first.isoformat(), 'end': last.isoformat()}
+        offset, limit, snapshot = 0, 10000, None
+        orders = {}
+        while True:
+            pagination = {'limit': limit, 'offset': offset}
+            if snapshot is not None:
+                pagination['snapshotTime'] = snapshot
+            response = self.fetch(ORDER_FEED, 'Аналитика', dict,
+                                  body={'selectedPeriod': period, 'pagination': pagination})
+            data = response.get('data')
+            if not isinstance(data, dict) or not isinstance(data.get('orders'), list) or not data.get('snapshotTime'):
+                raise WildberriesApiError('WB вернул некорректную Ленту заказов. Сохранённая история не изменена.')
+            if snapshot is not None and snapshot != data['snapshotTime']:
+                raise WildberriesApiError('WB изменил снимок Ленты заказов во время выгрузки. Повторите обновление.')
+            snapshot = data['snapshotTime']
+            batch = data['orders']
+            before = len(orders)
+            for row in batch:
+                if row.get('status') not in ('created', 'buyout', 'cancel', 'return', 'returnDefective'):
+                    raise WildberriesApiError('WB вернул неизвестный статус Ленты заказов. Сохранённая история не изменена.')
+                orders[str(row['srid'])] = row
+            if len(batch) < limit:
+                return list(orders.values())
+            if len(orders) == before:
+                raise WildberriesApiError('WB повторил страницу Ленты заказов. Повторите обновление.')
+            offset += len(batch)
+
     def activity(self, start, end):
+        # Legacy sales retain actual buyout/return event dates for the chart.
+        # The complete feed is authoritative for order identities and statuses.
+        result = self.statistics_activity(start, end)
+        orders = {row['id']: row for row in result['history_orders']}
+        for row in self.order_feed(start, end):
+            identity = str(row['srid'])
+            previous = orders.get(identity, {})
+            status = {'created': 'ordered', 'buyout': 'sold', 'cancel': 'cancelled',
+                      'return': 'returned', 'returnDefective': 'returned'}[row['status']]
+            orders[identity] = {**previous, 'id': identity,
+                'number': previous.get('number') or identity,
+                'date': moscow_timestamp(row['createdAt']),
+                'changed_at': moscow_timestamp(row['updatedAt']),
+                'sku': str(row['nmId']), 'article': previous.get('article', ''),
+                'size': previous.get('size', ''), 'barcode': previous.get('barcode', ''),
+                'warehouse': row['warehouseName'], 'model': 'FBS' if row['isMp'] else 'FBW',
+                'status': status, 'cancelled': status == 'cancelled',
+                'cancel_type': row.get('cancelType'), 'quantity': 1, 'source': 'order_feed'}
+        result['history_orders'] = list(orders.values())
+        result['order_feed_version'] = ORDER_FEED_VERSION
+        result['order_feed_from'] = str(max(start, today() - timedelta(days=30))) if end >= today() - timedelta(days=30) else None
+        return recount_demand(all_created_orders(result), start, end)
+
+    def statistics_activity(self, start, end):
         daily = defaultdict(lambda: {'orders': 0, 'sales': 0, 'returns': 0})
         demand = defaultdict(int)
         demand_by_day = defaultdict(int)
@@ -249,6 +313,29 @@ def summarize_finance(reports, details):
     }
 
 
+def moscow_timestamp(value):
+    value = datetime.fromisoformat(str(value).replace('Z', '+00:00'))
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=MOSCOW_TZ)
+    return value.astimezone(MOSCOW_TZ).replace(tzinfo=None).isoformat()
+
+
+def recount_demand(activity, start, end):
+    demand = defaultdict(int)
+    for row in activity.get('history_orders', []):
+        day = row['date'][:10]
+        if str(start) <= day <= str(end) and not row.get('cancelled') and row.get('model') in ('FBW', 'FBS'):
+            demand[(row['sku'], row['model'], day)] += 1
+    totals = defaultdict(int)
+    for (item, model, day), count in demand.items():
+        totals[(item, model)] += count
+    return {**activity,
+            'demand_by_day': [{'nmId': item, 'model': model, 'date': day, 'orders': count}
+                              for (item, model, day), count in sorted(demand.items())],
+            'demand': [{'nmId': item, 'model': model, 'orders': count}
+                       for (item, model), count in sorted(totals.items())]}
+
+
 def all_created_orders(activity):
     """Repair older net-order chart snapshots from their durable SRID history.
 
@@ -297,7 +384,8 @@ def sale_event_key(row):
 def merge_activity_history(previous, recent, start, end):
     orders = {}
     for row in previous.get('history_orders', []) + recent.get('history_orders', []):
-        if row.get('changed_at', '') >= orders.get(row['id'], {}).get('changed_at', ''):
+        old = orders.get(row['id'], {})
+        if (row.get('source') == 'order_feed', row.get('changed_at', '')) >= (old.get('source') == 'order_feed', old.get('changed_at', '')):
             orders[row['id']] = row
     orders = {key: row for key, row in orders.items() if str(start) <= row['date'][:10] <= str(end)}
     sales = {}
@@ -316,13 +404,15 @@ def refresh_activity(api, previous, start, end, incremental):
     }
     cached_days = {row['date'] for row in (previous or {}).get('days', [])}
     if (not incremental or end != today() or not previous or 'demand_by_day' not in previous
-            or 'history_orders' not in previous
+            or 'history_orders' not in previous or previous.get('order_feed_version') != ORDER_FEED_VERSION
             or not historical_days.issubset(cached_days)):
         result = api.activity(start, end)
-        result.update(merge_activity_history({}, result, start, end))
+        result.update(merge_activity_history(previous or {}, result, start, end))
         return result
     recent = api.activity(recent_start, end)
-    result = {'articles': {**previous.get('articles', {}), **recent.get('articles', {})}}
+    result = {'articles': {**previous.get('articles', {}), **recent.get('articles', {})},
+              'order_feed_version': recent.get('order_feed_version'),
+              'order_feed_from': previous.get('order_feed_from') or recent.get('order_feed_from')}
     for field in ('days', 'by_item', 'demand_by_day'):
         result[field] = sorted(
             [row for row in previous.get(field, []) if str(start) <= row['date'] < str(recent_start)]
@@ -371,7 +461,7 @@ class SyncJobs:
                         previous = store.latest(f'wb:{account_id}', 'wb_activity')
                         payload = refresh_activity(api, previous, start, end, incremental)
                         payload.update(start=str(start), end=str(end))
-                        payload = all_created_orders(payload)
+                        payload = recount_demand(all_created_orders(payload), start, end)
                     elif section == 'finance':
                         from .wb_finance import sync_finance
                         sync_finance(store, account_id, api, start, end, targets=finance_days)

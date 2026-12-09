@@ -796,7 +796,7 @@ def sync_wb_analytics(account_id: str, body: WbAnalyticsSync, request: Request,
             return {'started':False,'cached':True}
     if body.section == 'activity' and body.refresh_if_stale:
         previous = store.latest(f'wb:{account_id}', 'wb_activity')
-        if wb_analytics.activity_fresh(previous, first, last) and 'history_orders' in previous:
+        if wb_analytics.activity_fresh(previous, first, last) and 'history_orders' in previous and previous.get('order_feed_version') == wb_analytics.ORDER_FEED_VERSION:
             return {'started':False}
     try:
         token = decrypt_wb_token(account['api_token_ciphertext'],ENCRYPTION_KEY)
