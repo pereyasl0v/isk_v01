@@ -170,8 +170,12 @@ export default function OperatingExpenses({userId,api}){
     setRows(current=>current.map(item=>item.id===row.id?{...item,documents:[...(item.documents||[]).filter(doc=>doc.id!==document.id),document]}:item));
    }
   }catch(error){throw new Error('Расход сохранён, но не все изменения чеков применены. '+error.message+' Повторите сохранение: дубликатов не будет.')}
+  // Keep the new/edited expense visible even if its date or other fields
+  // fall outside the filters that were active before saving.
+  const hidden=!matchesExpense(saved,filters);
+  if(hidden)resetFilters();
   setEditor(null);
-  setMessage((exists?'Изменения сохранены.':'Расход добавлен.')+(matchesExpense(row,filters)?'':' Запись не входит в выбранные фильтры.'));
+  setMessage((exists?'Изменения сохранены.':'Расход добавлен.')+(hidden?' Фильтры сброшены, чтобы показать сохранённый расход.':''));
  }
  async function remove(id){await api('/expenses/'+encodeURIComponent(id),{},'DELETE');setRows(current=>current.filter(row=>row.id!==id));setDeleting(null);setMessage('Расход удалён.')}
  function resetFilters(){setFilters({query:'',from:'',to:'',category:'all',marketplace:'all',scope:'all'})}
