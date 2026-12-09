@@ -11,6 +11,11 @@ def order(identity='new',status='created',created='2026-12-08T12:00:00+03:00',up
 
 
 class OrderFeedTests(unittest.TestCase):
+    def setUp(self):
+        clock=patch('backend.wb_analytics.today',return_value=date(2026,12,9))
+        clock.start()
+        self.addCleanup(clock.stop)
+
     def test_repairs_the_51_vs_58_scenario_and_counts_real_statuses(self):
         api=AnalyticsClient('token')
         days=['2026-12-02','2026-12-03','2026-12-04','2026-12-05','2026-12-06','2026-12-07','2026-12-08']
