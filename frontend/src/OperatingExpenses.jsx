@@ -1,8 +1,8 @@
 import {useEffect,useRef,useState} from 'react';
-import {Box,BriefcaseBusiness,ChartNoAxesColumn,Info,Paperclip,Package,Pencil,Plus,ReceiptText,Search,Trash2,X} from 'lucide-react';
+import {Box,BriefcaseBusiness,ChartNoAxesColumn,Paperclip,Package,Pencil,Plus,ReceiptText,Trash2,X} from 'lucide-react';
 import {Metric} from './DigitizationLayout';
 import ScrollTable from './ScrollTable';
-import {amountInCents,categories,removeOriginalSamples,expenseTotals,marketplaces,matchesExpense,moscowToday,scopes,validExpense} from './operating-expenses.mjs';
+import {amountInCents,categories,removeOriginalSamples,expenseTotals,marketplaces,moscowToday,scopes,validExpense} from './operating-expenses.mjs';
 import './operatingExpenses.css';
 
 const money=cents=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:2,minimumFractionDigits:0}).format(cents/100);
@@ -170,7 +170,7 @@ function DeleteExpense({row,onDelete,onClose}){
 
 export default function OperatingExpenses({userId,api}){
  // Retain the original storage key to preserve existing user-entered records.
- const today=moscowToday(),key='isk:operating-expenses-demo:v1:'+userId;
+ const key='isk:operating-expenses-demo:v1:'+userId;
  const [rows,setRows]=useState([]),[storageError,setStorageError]=useState(''),[loading,setLoading]=useState(true),[loadError,setLoadError]=useState(''),[retry,setRetry]=useState(0);
  useEffect(()=>{
   let cancelled=false;setLoading(true);setLoadError('');
@@ -189,11 +189,8 @@ export default function OperatingExpenses({userId,api}){
   }
   load();return()=>{cancelled=true};
  },[key,api,retry]);
- const [filters,setFilters]=useState({query:'',from:today.slice(0,7)+'-01',to:today,category:'all',marketplace:'all',scope:'all'});
  const [editor,setEditor]=useState(null),[deleting,setDeleting]=useState(null),[message,setMessage]=useState('');
- const setFilter=(key,value)=>setFilters(current=>({...current,[key]:value}));
- const invalidRange=Boolean(filters.from&&filters.to&&filters.from>filters.to);
- const visible=invalidRange?[]:rows.filter(row=>matchesExpense(row,filters)).sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
+ const visible=[...rows].sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
  const totals=expenseTotals(visible);
  const breakdown=Object.entries(totals.categories).sort((a,b)=>b[1]-a[1]);
  async function save(row,files=[],removed=[]){
@@ -215,34 +212,19 @@ export default function OperatingExpenses({userId,api}){
     setRows(current=>current.map(item=>item.id===row.id?{...item,documents:[...(item.documents||[]).filter(doc=>doc.id!==document.id),document]}:item));
    }
   }catch(error){throw new Error('Расход сохранён, но не все изменения чеков применены. '+error.message+' Повторите сохранение: дубликатов не будет.')}
-  // Keep the new/edited expense visible even if its date or other fields
-  // fall outside the filters that were active before saving.
-  const hidden=!matchesExpense(saved,filters);
-  if(hidden)resetFilters();
   setEditor(null);
-  setMessage((exists?'Изменения сохранены.':'Расход добавлен.')+(hidden?' Фильтры сброшены, чтобы показать сохранённый расход.':''));
+  setMessage(exists?'Изменения сохранены.':'Расход добавлен.');
  }
  async function remove(id){await api('/expenses/'+encodeURIComponent(id),{},'DELETE');setRows(current=>current.filter(row=>row.id!==id));setDeleting(null);setMessage('Расход удалён.')}
- function resetFilters(){setFilters({query:'',from:'',to:'',category:'all',marketplace:'all',scope:'all'})}
  const actions=row=><div className="expense-row-actions"><button className="expense-icon-button" aria-label={'Редактировать '+row.title} onClick={()=>setEditor({row})}><Pencil size={16}/></button><button className="expense-icon-button expense-delete-button" aria-label={'Удалить '+row.title} onClick={()=>setDeleting(row)}><Trash2 size={16}/></button></div>;
  return <div className="operating-expenses">
   <div className="expense-page-heading"><div><div className="expense-title-row"><h1>Операционные расходы</h1></div><p>Упаковка, контент и другие расходы на работу бизнеса.</p></div><button className="primary" disabled={loading||Boolean(loadError)} onClick={()=>{setEditor({row:null});setMessage('')}}><Plus size={18}/>Добавить расход</button></div>
-  <div className="expense-storage-note"><Info size={18}/><span>Расходы сохраняются в ИСК и доступны на других устройствах после входа.</span></div>
   {loading&&<p role="status">Загрузка расходов…</p>}{loadError&&<div className="notice" role="alert">{loadError} <button onClick={()=>setRetry(value=>value+1)}>Повторить</button></div>}
   {storageError&&<p className="notice" role="status">{storageError}</p>}{message&&<div className="expense-feedback" role="status">{message}<button className="expense-icon-button" aria-label="Скрыть сообщение" onClick={()=>setMessage('')}><X size={16}/></button></div>}
-  <section className="panel expense-filters" aria-label="Фильтры расходов">
-   <label className="field expense-query">Поиск<span className="expense-search-input"><Search size={16}/><input aria-label="Поиск расходов" value={filters.query} onChange={event=>setFilter('query',event.target.value)} placeholder="Название, товар или поставка"/></span></label>
-   <div className="expense-date-fields"><label className="field">С даты<input type="date" aria-label="Начало периода расходов" value={filters.from} max={today} onChange={event=>setFilter('from',event.target.value)}/></label><span aria-hidden="true">—</span><label className="field">По дату<input type="date" aria-label="Конец периода расходов" value={filters.to} max={today} onChange={event=>setFilter('to',event.target.value)}/></label></div>
-   <label className="field">Категория<select aria-label="Категория" value={filters.category} onChange={event=>setFilter('category',event.target.value)}><option value="all">Все категории</option>{entries(categories)}</select></label>
-   <label className="field">Маркетплейс<select aria-label="Маркетплейс" value={filters.marketplace} onChange={event=>setFilter('marketplace',event.target.value)}><option value="all">Все расходы</option>{entries(marketplaces)}</select></label>
-   <label className="field">Привязка<select aria-label="Привязка" value={filters.scope} onChange={event=>setFilter('scope',event.target.value)}><option value="all">Все привязки</option>{entries(scopes)}</select></label>
-   <button className="expense-filter-reset" onClick={resetFilters}>Сбросить</button>
-   {invalidRange&&<p className="expense-filter-error" role="alert">Начало периода должно быть не позже окончания.</p>}
-  </section>
-  <div className="expense-metrics"><Metric label="Всего расходов" value={totals.total} format={money} icon={ReceiptText} note={visible.length+' записей по фильтрам'}/><Metric label="На товары" value={totals.product} format={money} icon={Package}/><Metric label="На поставки" value={totals.shipment} format={money} icon={Box}/><Metric label="На весь бизнес" value={totals.business} format={money} icon={BriefcaseBusiness}/></div>
+  <div className="expense-metrics"><Metric label="Всего расходов" value={totals.total} format={money} icon={ReceiptText} note={visible.length+' записей'}/><Metric label="На товары" value={totals.product} format={money} icon={Package}/><Metric label="На поставки" value={totals.shipment} format={money} icon={Box}/><Metric label="На весь бизнес" value={totals.business} format={money} icon={BriefcaseBusiness}/></div>
   <div className="expense-content">
    <section className="panel expense-journal" aria-labelledby="expense-journal-title"><div className="expense-panel-heading"><h2 id="expense-journal-title">Журнал расходов</h2><span>{visible.length} записей</span></div>
-    {!visible.length?<div className="expense-empty"><ReceiptText size={32}/><h3>{loading?'Загрузка расходов…':loadError?'Журнал недоступен':rows.length?'Нет расходов по фильтрам':'Расходов пока нет'}</h3><p>{rows.length?'Измените период или условия поиска.':'Добавьте первый расход.'}</p><button disabled={loading||Boolean(loadError)} onClick={rows.length?resetFilters:()=>setEditor({row:null})}>{rows.length?'Показать все расходы':'Добавить расход'}</button></div>:<>
+    {!visible.length?<div className="expense-empty"><ReceiptText size={32}/><h3>{loading?'Загрузка расходов…':loadError?'Журнал недоступен':'Расходов пока нет'}</h3><p>Добавьте первый расход.</p><button disabled={loading||Boolean(loadError)} onClick={()=>setEditor({row:null})}>Добавить расход</button></div>:<>
      <div className="expense-desktop-table"><ScrollTable label="Журнал операционных расходов"><table><thead><tr><th>Дата</th><th>Расход</th><th>Маркетплейс</th><th className="expense-amount">Сумма</th><th><span className="expense-sr-only">Действия</span></th></tr></thead><tbody>{visible.map(row=><tr key={row.id}><td className="expense-date-cell"><time dateTime={row.date}>{date(row.date)}</time></td><td><strong className="expense-row-title">{row.title}</strong><span className={categoryClass(row.category)}>{categories[row.category]}</span><small className="expense-target">{row.scope==='business'?'Весь бизнес':scopes[row.scope]+': '+row.target}</small>{row.comment&&<small className="expense-comment">{row.comment}</small>}<ReceiptLinks row={row}/></td><td><Marketplace value={row.marketplace}/></td><td className="expense-amount"><strong>{money(row.cents)}</strong></td><td>{actions(row)}</td></tr>)}</tbody></table></ScrollTable></div>
      <ul className="expense-mobile-list">{visible.map(row=><li key={row.id}><div className="expense-mobile-top"><time dateTime={row.date}>{date(row.date)}</time><Marketplace value={row.marketplace}/></div><strong className="expense-row-title">{row.title}</strong><span className={categoryClass(row.category)}>{categories[row.category]}</span><p className="expense-target">{row.scope==='business'?'Весь бизнес':scopes[row.scope]+': '+row.target}</p>{row.comment&&<p className="expense-comment">{row.comment}</p>}<ReceiptLinks row={row}/><div className="expense-mobile-bottom"><strong>{money(row.cents)}</strong>{actions(row)}</div></li>)}</ul>
     </>}
