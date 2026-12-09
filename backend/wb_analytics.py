@@ -153,12 +153,22 @@ class AnalyticsClient(Wildberries):
             response = self.fetch(ORDER_FEED, 'Аналитика', dict,
                                   body={'selectedPeriod': period, 'pagination': pagination})
             data = response.get('data')
-            if not isinstance(data, dict) or not isinstance(data.get('orders'), list) or not data.get('snapshotTime'):
-                raise WildberriesApiError('WB вернул некорректную Ленту заказов. Сохранённая история не изменена.')
-            if snapshot is not None and snapshot != data['snapshotTime']:
-                raise WildberriesApiError('WB изменил снимок Ленты заказов во время выгрузки. Повторите обновление.')
-            snapshot = data['snapshotTime']
+            if not isinstance(data, dict) or not isinstance(data.get('orders'), list):
+                raise WildberriesApiError('WB не вернул массив data.orders в Ленте заказов. Сохранённая история не изменена.')
             batch = data['orders']
+            current_snapshot = data.get('snapshotTime')
+            if current_snapshot is not None and not isinstance(current_snapshot, str):
+                raise WildberriesApiError('WB вернул неверный тип snapshotTime в Ленте заказов. Сохранённая история не изменена.')
+            current_snapshot = current_snapshot if current_snapshot and current_snapshot.strip() else None
+            if snapshot is not None and current_snapshot is not None and snapshot != current_snapshot:
+                raise WildberriesApiError('WB изменил снимок Ленты заказов во время выгрузки. Повторите обновление.')
+            # A short page is complete: no cursor is consumed, so missing/empty
+            # snapshotTime must not discard otherwise valid orders. Full pages
+            # require a stable first cursor before requesting another offset.
+            if snapshot is None:
+                snapshot = current_snapshot
+            if len(batch) >= limit and snapshot is None:
+                raise WildberriesApiError('WB не вернул snapshotTime для следующей страницы Ленты заказов. Сохранённая история не изменена.')
             before = len(orders)
             for row in batch:
                 if row.get('status') not in ('created', 'buyout', 'cancel', 'return', 'returnDefective'):

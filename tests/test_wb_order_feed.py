@@ -61,7 +61,7 @@ class OrderFeedTests(unittest.TestCase):
         for responses in [
             [{'data':{'snapshotTime':'one','orders':first}}, {'data':{'snapshotTime':'two','orders':[]}}],
             [{'data':{'snapshotTime':'one','orders':[order(status='unknown')]}}],
-            [{'data':{'orders':[]}}],
+            [{'data':{'orders':'invalid'}}],
         ]:
             with patch.object(api,'fetch',side_effect=responses), self.assertRaises(WildberriesApiError):
                 api.order_feed(date(2026,12,2),date(2026,12,8))
@@ -111,3 +111,42 @@ class OrderFeedTests(unittest.TestCase):
         api=Mock();api.activity.return_value={'history_orders':[],'history_sales':[],'order_feed_version':1}
         result=refresh_activity(api,previous,start,end,False)
         self.assertEqual(result['history_orders'],[old])
+
+    def test_single_page_of_97_orders_does_not_require_a_pagination_cursor(self):
+        api=AnalyticsClient('token')
+        rows=[order(str(i)) for i in range(97)]
+        for cursor in ({}, {'snapshotTime':''}, {'snapshotTime':None}, {'snapshotTime':' '}):
+            with self.subTest(cursor=cursor), patch.object(api,'fetch',return_value={'data':{'orders':rows,'currency':'RUB',**cursor}}) as fetch:
+                result=api.order_feed(date(2026,12,2),date(2026,12,9))
+                self.assertEqual(result,rows)
+                fetch.assert_called_once()
+
+    def test_empty_short_page_is_valid_without_a_cursor(self):
+        api=AnalyticsClient('token')
+        with patch.object(api,'fetch',return_value={'data':{'orders':[]}}):
+            self.assertEqual(api.order_feed(date(2026,12,2),date(2026,12,9)),[])
+
+    def test_full_page_without_cursor_is_not_saved_or_paginated(self):
+        api=AnalyticsClient('token')
+        rows=[order(str(i)) for i in range(10000)]
+        with patch.object(api,'fetch',return_value={'data':{'orders':rows,'snapshotTime':''}}) as fetch:
+            with self.assertRaisesRegex(WildberriesApiError,'snapshotTime'):
+                api.order_feed(date(2026,12,2),date(2026,12,9))
+            fetch.assert_called_once()
+
+    def test_final_page_may_omit_cursor_but_requests_keep_the_first_one(self):
+        api=AnalyticsClient('token')
+        first=[order(str(i)) for i in range(10000)]
+        with patch.object(api,'fetch',side_effect=[
+             {'data':{'snapshotTime':'first','orders':first}},
+             {'data':{'orders':[order('last')]}}]) as fetch:
+            result=api.order_feed(date(2026,12,2),date(2026,12,9))
+        self.assertEqual(len(result),10001)
+        self.assertEqual(fetch.call_args.kwargs['body']['pagination']['snapshotTime'],'first')
+
+    def test_invalid_order_collection_and_cursor_type_fail_with_specific_errors(self):
+        api=AnalyticsClient('token')
+        for response,field in [({},'data.orders'),({'data':{'orders':{}}},'data.orders'),
+                               ({'data':{'orders':[],'snapshotTime':12}},'snapshotTime')]:
+            with patch.object(api,'fetch',return_value=response),self.assertRaisesRegex(WildberriesApiError,field):
+                api.order_feed(date(2026,12,2),date(2026,12,9))
