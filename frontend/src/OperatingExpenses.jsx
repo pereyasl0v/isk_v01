@@ -60,7 +60,7 @@ function ExpenseEditor({row,rows,onSave,onClose}){
   setBusy(true);try{await onSave({id:expenseId,date:draft.date,title:draft.title.trim(),cents,category:draft.category,
    marketplace:draft.marketplace,scope:draft.scope,target:draft.scope==='business'?'':draft.target.trim(),comment:draft.comment.trim()},files,removed);}catch(error){setError(error.message||'Не удалось сохранить расход. Повторите попытку.')}finally{setBusy(false)}
  }
- return <dialog className="expense-dialog" ref={modal} aria-labelledby="expense-editor-title" onCancel={event=>{if(busy)event.preventDefault();else onClose()}} onClick={event=>{if(!busy&&event.target===event.currentTarget)onClose()}}>
+ return <dialog className="expense-dialog" ref={modal} aria-labelledby="expense-editor-title" onCancel={event=>{if(event.target!==event.currentTarget)return;event.preventDefault();if(!busy)onClose()}} onClick={event=>{if(!busy&&event.target===event.currentTarget)onClose()}}>
   <form onSubmit={submit}>
    <div className="expense-dialog-heading"><div><h2 id="expense-editor-title">{row?'Редактировать расход':'Новый расход'}</h2></div><button type="button" className="expense-icon-button" aria-label="Закрыть форму" disabled={busy} onClick={onClose}><X size={20}/></button></div>
    <div className="expense-form-grid">
