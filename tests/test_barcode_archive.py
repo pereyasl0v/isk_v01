@@ -176,6 +176,41 @@ class BarcodeArchiveApiTests(unittest.TestCase):
         self.assertEqual(response.json()["code"], "2053809942215")
         self.assertFalse(response.json()["data"]["barcodeEnabled"])
 
+    def test_field_history_reuses_saved_values_without_duplicates_or_cross_user_data(self):
+        for index, importer in enumerate(("Импортер А", "Импортер Б", "Импортер А")):
+            body = label_body(f"Товар {index}")
+            body["data"]["values"].update({
+                "importer": importer,
+                "importerInn": "0123456789",
+                "importerAddress": "Адрес 1",
+                "country": "Китай",
+                "manufacturer": f"Фабрика {index}",
+            })
+            response = self.client.post("/api/barcodes", headers=HEAD, json=body)
+            self.assertEqual(response.status_code, 201, response.text)
+
+        self.login(self.other, "other", OTHER_PASSWORD)
+        body = label_body("Чужой товар")
+        body["data"]["values"]["importer"] = "Чужой импортер"
+        response = self.other.post("/api/barcodes", headers=HEAD, json=body)
+        self.assertEqual(response.status_code, 201, response.text)
+
+        response = self.client.get("/api/barcodes/field-history", headers=HEAD)
+        self.assertEqual(response.status_code, 200, response.text)
+        history = response.json()["values"]
+        self.assertEqual(set(history["importer"]), {"Импортер А", "Импортер Б"})
+        self.assertEqual(len(history["importer"]), 2)
+        self.assertEqual(history["importerInn"], ["0123456789"])
+        self.assertEqual(history["country"], ["Китай"])
+        self.assertEqual(history["manufacturerAddress"], [])
+        self.assertEqual(len(history["manufacturer"]), 3)
+        self.assertEqual(self.other.get("/api/barcodes/field-history", headers=HEAD).json()["values"]["importer"], ["Чужой импортер"])
+        anonymous = TestClient(main.app)
+        try:
+            self.assertEqual(anonymous.get("/api/barcodes/field-history").status_code, 401)
+        finally:
+            anonymous.close()
+
     def test_requires_authentication(self):
         anonymous = TestClient(main.app)
         try:

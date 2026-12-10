@@ -112,6 +112,14 @@ def _record_or_404(user_id: str, label_id: str):
     return record
 
 
+@router.get("/api/barcodes/field-history")
+def barcode_field_history(request: Request):
+    from . import main
+
+    auth = _auth(request)
+    return {"values": main.store.barcode_field_history(auth["user_id"], FIELD_KEYS)}
+
+
 @router.get("/api/barcodes/{label_id}")
 def get_barcode(label_id: str, request: Request):
     auth = _auth(request)

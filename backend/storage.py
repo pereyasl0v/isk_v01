@@ -831,6 +831,34 @@ class Store:
             for row in rows
         ]
 
+    def barcode_field_history(self,user_id,field_keys):
+        # Reuse the user's encrypted archive, never another user's labels.
+        history={key:[] for key in sorted(field_keys)}
+        seen={key:set() for key in history}
+        with self.db() as c:
+            rows=c.execute(
+                """SELECT payload FROM barcode_labels WHERE user_id=?
+                   ORDER BY updated_at DESC,id DESC""",
+                (str(user_id),)
+            )
+            for (payload,) in rows:
+                try:
+                    data=self._decode_payload(payload)
+                except (ValueError,TypeError):
+                    continue
+                values=data.get('values') if isinstance(data,dict) else None
+                if not isinstance(values,dict):
+                    continue
+                for key in history:
+                    value=values.get(key)
+                    if not isinstance(value,str):
+                        continue
+                    value=value.strip()
+                    if value and value not in seen[key]:
+                        seen[key].add(value)
+                        history[key].append(value)
+        return history
+
     def get_barcode_label(self,user_id,label_id):
         with self.db() as c:
             row=c.execute(

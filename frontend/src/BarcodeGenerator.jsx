@@ -357,13 +357,46 @@ function canvasToBlob(canvas){
  });
 }
 
-function Field({field,value,enabled,onValue,onEnabled}){
+function historyMatches(history,query){
+ const needle=String(query||'').trim().toLocaleLowerCase('ru-RU');
+ return history.filter(value=>!needle||value.toLocaleLowerCase('ru-RU').includes(needle));
+}
+function Field({field,value,enabled,onValue,onEnabled,history=[]}){
+ const [open,setOpen]=useState(false),[query,setQuery]=useState(''),[active,setActive]=useState(-1);
+ const inputRef=useRef(null),listRef=useRef(null);
+ const listId='barcode-history-'+field.key;
+ const options=historyMatches(history,query);
+ const expanded=open&&options.length>0;
+ function showAll(){setQuery('');setActive(-1);setOpen(true)}
+ function choose(option){onValue(field.key,option);setOpen(false);setActive(-1)}
+ useEffect(()=>{
+  if(expanded&&active>=0)listRef.current?.children[active]?.scrollIntoView({block:'nearest'});
+ },[expanded,active]);
+ function keyDown(event){
+  if(event.key==='Escape'&&open){event.preventDefault();event.stopPropagation();setOpen(false);return}
+  if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+   if(!expanded){if(history.length){event.preventDefault();showAll();setActive(event.key==='ArrowDown'?0:history.length-1)}return}
+   event.preventDefault();
+   setActive(current=>event.key==='ArrowDown'?Math.min(current+1,options.length-1):current<=0?options.length-1:current-1);
+  }else if(event.key==='Enter'&&expanded&&active>=0&&options[active]!==undefined){
+   event.preventDefault();choose(options[active]);
+  }
+ }
  return <div className={'barcode-field'+(field.wide?' barcode-field-wide':'')}>
   <label className="barcode-field-toggle">
    <input type="checkbox" checked={Boolean(enabled[field.key])} onChange={event=>onEnabled(field.key,event.target.checked)}/>
    <span>{field.label}</span>
   </label>
-  <input type="text" value={value} placeholder={field.placeholder} onChange={event=>onValue(field.key,event.target.value)} aria-label={field.label}/>
+  <div className="barcode-history-field" onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))setOpen(false)}}>
+   <input ref={inputRef} type="text" value={value} placeholder={field.placeholder} onChange={event=>{onValue(field.key,event.target.value);setQuery(event.target.value);setActive(-1);setOpen(true)}} onFocus={showAll} onClick={()=>{if(!open)showAll()}} onKeyDown={keyDown} autoComplete="off" aria-label={field.label} role="combobox" aria-autocomplete="list" aria-expanded={expanded} aria-controls={expanded?listId:undefined} aria-activedescendant={expanded&&active>=0?listId+'-'+active:undefined}/>
+   {history.length>0&&<button type="button" className="barcode-history-toggle" aria-label={'Ранее сохранённые значения: '+field.label} aria-expanded={expanded} onMouseDown={event=>event.preventDefault()} onClick={()=>{if(open){setOpen(false)}else{inputRef.current?.focus();showAll()}}} tabIndex={-1}><span aria-hidden="true">⌄</span></button>}
+   {expanded&&<div className="barcode-history-popup">
+    <div className="barcode-history-heading">Ранее сохранённые значения</div>
+    <ul id={listId} role="listbox" aria-label={field.label} ref={listRef}>
+     {options.map((option,index)=><li key={option} id={listId+'-'+index} role="option" aria-selected={active===index} className={active===index?'active':''} onMouseDown={event=>event.preventDefault()} onClick={()=>choose(option)}>{option}</li>)}
+    </ul>
+   </div>}
+  </div>
  </div>;
 }
 
@@ -418,6 +451,9 @@ export default function BarcodeGenerator(){
  const [archiveError,setArchiveError] = useState('');
  const [archiveNotice,setArchiveNotice] = useState('');
  const [savingArchive,setSavingArchive] = useState(false);
+ const [fieldHistory,setFieldHistory]=useState({});
+ const [historyVersion,setHistoryVersion]=useState(0);
+ const [historyError,setHistoryError]=useState(false);
  const previewRef = useRef(null);
  const size = useMemo(()=>SIZE_OPTIONS.find(item=>item.key===sizeKey)||SIZE_OPTIONS[0],[sizeKey]);
  const codeResult = useMemo(()=>parseEan13(code),[code]);
@@ -431,6 +467,14 @@ export default function BarcodeGenerator(){
   });
   setRenderMeta(meta);
  },[values,enabled,codeResult,barcodeEnabled,size,textSize,showEac,showRst]);
+
+ useEffect(()=>{
+  let active=true;
+  barcodeArchiveRequest('/barcodes/field-history').then(result=>{
+   if(active){setFieldHistory(result.values||{});setHistoryError(false)}
+  }).catch(()=>{if(active)setHistoryError(true)});
+  return()=>{active=false};
+ },[historyVersion]);
 
  useEffect(()=>{
   if(!archiveOpen) return;
@@ -509,6 +553,7 @@ export default function BarcodeGenerator(){
     ? await barcodeArchiveRequest('/barcodes/'+encodeURIComponent(target),'PUT',body)
     : await barcodeArchiveRequest('/barcodes','POST',body);
    setArchiveRecord(archiveRecordIdentity(result));
+   setHistoryVersion(version=>version+1);
    setArchiveNotice(target?'Изменения сохранены в архиве.':'Новая этикетка сохранена в архиве. Предыдущие записи сохранены.');
    setExportSuccess(false);
   }catch(error){
@@ -522,6 +567,7 @@ export default function BarcodeGenerator(){
   try{
    await barcodeArchiveRequest('/barcodes/'+encodeURIComponent(item.id),'DELETE');
    setArchiveItems(current=>current.filter(row=>row.id!==item.id));
+   setHistoryVersion(version=>version+1);
    if(recordId===item.id) setArchiveRecord(null);
    setArchiveNotice('Этикетка удалена из архива.');
   }catch(error){
@@ -604,6 +650,7 @@ export default function BarcodeGenerator(){
    </div>
   </div>
 
+  {historyError&&<div className="barcode-warning" role="status">Не удалось загрузить ранее сохранённые значения. <button type="button" onClick={()=>setHistoryVersion(version=>version+1)}>Повторить</button></div>}
   <div className="barcode-layout">
    <div className="barcode-form-column">
     <section className="barcode-card">
@@ -611,21 +658,21 @@ export default function BarcodeGenerator(){
       <div><h3>Данные товара</h3><p>Отметьте галочкой поля, которые нужно напечатать на этикетке.</p></div>
      </div>
      <div className="barcode-fields-grid">
-      {PRODUCT_FIELDS.map(field=><Field key={field.key} field={field} value={values[field.key]} enabled={enabled} onValue={updateValue} onEnabled={updateEnabled}/>)}
+      {PRODUCT_FIELDS.map(field=><Field key={field.key} field={field} value={values[field.key]} enabled={enabled} onValue={updateValue} onEnabled={updateEnabled} history={fieldHistory[field.key]||[]}/>)}
      </div>
     </section>
 
     <details className="barcode-card barcode-details" open>
      <summary><span><strong>Дополнительные сведения</strong><small>Комплектация, материал, срок годности и свой текст</small></span><span className="barcode-details-arrow">⌄</span></summary>
      <div className="barcode-fields-grid">
-      {EXTRA_FIELDS.map(field=><Field key={field.key} field={field} value={values[field.key]} enabled={enabled} onValue={updateValue} onEnabled={updateEnabled}/>)}
+      {EXTRA_FIELDS.map(field=><Field key={field.key} field={field} value={values[field.key]} enabled={enabled} onValue={updateValue} onEnabled={updateEnabled} history={fieldHistory[field.key]||[]}/>)}
      </div>
     </details>
 
     <details className="barcode-card barcode-details" open>
      <summary><span><strong>Импортер и изготовитель</strong><small>Реквизиты, страна и дата изготовления</small></span><span className="barcode-details-arrow">⌄</span></summary>
      <div className="barcode-fields-grid">
-      {MAKER_FIELDS.map(field=><Field key={field.key} field={field} value={values[field.key]} enabled={enabled} onValue={updateValue} onEnabled={updateEnabled}/>)}
+      {MAKER_FIELDS.map(field=><Field key={field.key} field={field} value={values[field.key]} enabled={enabled} onValue={updateValue} onEnabled={updateEnabled} history={fieldHistory[field.key]||[]}/>)}
      </div>
     </details>
 
@@ -635,7 +682,7 @@ export default function BarcodeGenerator(){
      <label className="barcode-code-label" htmlFor="barcode-ean-input">Код EAN-13</label>
      <input id="barcode-ean-input" className="barcode-code-input" inputMode="numeric" autoComplete="off" maxLength={13} value={code} onChange={event=>{setCode(event.target.value.replace(/\D/g,'').slice(0,13));setExportError('');setExportSuccess(false);setArchiveNotice('')}} placeholder="Введите 12 или 13 цифр" disabled={!barcodeEnabled}/>
      {codeStatus&&<div className={'barcode-code-status '+codeStatus.kind}>{codeStatus.kind==='valid'?<CheckCircle2 size={16}/>:<AlertCircle size={16}/>}<span>{codeStatus.text}</span></div>}
-     <p className="barcode-code-note"><AlertCircle size={14}/> Проверка контрольной цифры не регистрирует и не выдаёт номер GS1. Используйте код, присвоенный вашему товару. Данные этикетки обрабатываются в браузере и не отправляются на сервер.</p>
+     <p className="barcode-code-note"><AlertCircle size={14}/> Проверка контрольной цифры не регистрирует и не выдаёт номер GS1. Используйте код, присвоенный вашему товару. Данные для печати обрабатываются в браузере; при сохранении в архив этикетка сохраняется в вашем аккаунте.</p>
     </section>
    </div>
 
