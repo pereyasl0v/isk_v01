@@ -805,7 +805,9 @@ class Store:
                 )
         return self.get_barcode_label(user_id,saved_id)
 
-    def list_barcode_labels(self,user_id,query='',limit=500):
+    def list_barcode_labels(self,user_id,query='',limit=None):
+        # SQLite LIMIT -1 returns the entire archive; callers may still request an explicit cap.
+        row_limit=-1 if limit is None else max(1,min(int(limit),1000))
         normalized=unicodedata.normalize('NFKC',str(query or '')).casefold().strip()
         with self.db() as c:
             if normalized:
@@ -814,14 +816,14 @@ class Store:
                     """SELECT id,product_name,barcode_code,created_at,updated_at
                        FROM barcode_labels WHERE user_id=? AND search_name LIKE ? ESCAPE '!'
                        ORDER BY updated_at DESC,id DESC LIMIT ?""",
-                    (str(user_id),'%'+escaped+'%',max(1,min(int(limit),1000)))
+                    (str(user_id),'%'+escaped+'%',row_limit)
                 ).fetchall()
             else:
                 rows=c.execute(
                     """SELECT id,product_name,barcode_code,created_at,updated_at
                        FROM barcode_labels WHERE user_id=?
                        ORDER BY updated_at DESC,id DESC LIMIT ?""",
-                    (str(user_id),max(1,min(int(limit),1000)))
+                    (str(user_id),row_limit)
                 ).fetchall()
         return [
             {'id':row[0],'name':row[1],'code':row[2],

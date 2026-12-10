@@ -379,6 +379,17 @@ async function barcodeArchiveRequest(path, method='GET', body){
  return data;
 }
 
+// A different product must not overwrite the currently loaded/saved label.
+function barcodeProductIdentity(values,code){
+ return JSON.stringify([String(values?.productName||'').trim(),String(values?.article||'').trim(),String(code||'').trim()]);
+}
+function archiveRecordIdentity(record){
+ return {id:record.id,identity:barcodeProductIdentity({...record.data?.values,productName:record.name},record.code)};
+}
+function archiveWriteTarget(record,values,code,forceUpdate=false){
+ return record&&(forceUpdate||record.identity===barcodeProductIdentity(values,code))?record.id:null;
+}
+
 function formatArchiveDate(value){
  if(!value) return '—';
  const date = new Date(value);
@@ -397,7 +408,8 @@ export default function BarcodeGenerator(){
  const [exporting,setExporting] = useState(false);
  const [exportError,setExportError] = useState('');
  const [exportSuccess,setExportSuccess] = useState(false);
- const [recordId,setRecordId] = useState(null);
+ const [archiveRecord,setArchiveRecord] = useState(null);
+ const recordId=archiveRecord?.id||null;
  const [archiveOpen,setArchiveOpen] = useState(false);
  const [archiveQuery,setArchiveQuery] = useState('');
  const [archiveItems,setArchiveItems] = useState([]);
@@ -409,6 +421,7 @@ export default function BarcodeGenerator(){
  const previewRef = useRef(null);
  const size = useMemo(()=>SIZE_OPTIONS.find(item=>item.key===sizeKey)||SIZE_OPTIONS[0],[sizeKey]);
  const codeResult = useMemo(()=>parseEan13(code),[code]);
+ const updateTarget=archiveWriteTarget(archiveRecord,values,codeResult.valid?codeResult.code:'');
  const [renderMeta,setRenderMeta] = useState({effectiveFontMm:1.76,overflow:false,lineCount:0,visibleLines:0});
 
  useEffect(()=>{
@@ -459,7 +472,7 @@ export default function BarcodeGenerator(){
    setTextSize(Number.isFinite(Number(data.textSize))?Number(data.textSize):1.76);
    setShowEac(Boolean(data.showEac));
    setShowRst(Boolean(data.showRst));
-   setRecordId(record.id);
+   setArchiveRecord(archiveRecordIdentity(record));
    setExportError('');
    setExportSuccess(false);
    setArchiveNotice('Загружена этикетка из архива: '+record.name);
@@ -470,7 +483,8 @@ export default function BarcodeGenerator(){
    setArchiveLoadingId(null);
   }
  };
- const saveToArchive = async() => {
+ const saveToArchive = async(forceUpdate=false) => {
+  if(savingArchive)return;
   const name = String(values.productName||'').trim();
   if(!name){
    setExportError('Укажите наименование товара перед сохранением в архив.');
@@ -490,11 +504,12 @@ export default function BarcodeGenerator(){
     code:finalCode,
     data:{values,enabled,code:finalCode,barcodeEnabled,sizeKey,textSize,showEac,showRst}
    };
-   const result = recordId
-    ? await barcodeArchiveRequest('/barcodes/'+encodeURIComponent(recordId),'PUT',body)
+   const target=archiveWriteTarget(archiveRecord,values,finalCode,forceUpdate);
+   const result = target
+    ? await barcodeArchiveRequest('/barcodes/'+encodeURIComponent(target),'PUT',body)
     : await barcodeArchiveRequest('/barcodes','POST',body);
-   setRecordId(result.id);
-   setArchiveNotice(recordId?'Изменения сохранены в архиве.':'Этикетка сохранена в архиве.');
+   setArchiveRecord(archiveRecordIdentity(result));
+   setArchiveNotice(target?'Изменения сохранены в архиве.':'Новая этикетка сохранена в архиве. Предыдущие записи сохранены.');
    setExportSuccess(false);
   }catch(error){
    setExportError(error?.message||'Не удалось сохранить этикетку в архив.');
@@ -507,7 +522,7 @@ export default function BarcodeGenerator(){
   try{
    await barcodeArchiveRequest('/barcodes/'+encodeURIComponent(item.id),'DELETE');
    setArchiveItems(current=>current.filter(row=>row.id!==item.id));
-   if(recordId===item.id) setRecordId(null);
+   if(recordId===item.id) setArchiveRecord(null);
    setArchiveNotice('Этикетка удалена из архива.');
   }catch(error){
    setArchiveError(error?.message||'Не удалось удалить этикетку.');
@@ -533,7 +548,7 @@ export default function BarcodeGenerator(){
   setTextSize(1.76);
   setShowEac(false);
   setShowRst(false);
-  setRecordId(null);
+  setArchiveRecord(null);
   setExportError('');
   setExportSuccess(false);
   setArchiveNotice('');
@@ -581,11 +596,11 @@ export default function BarcodeGenerator(){
     <div className="eyebrow">ИНСТРУМЕНТЫ</div>
     <h1>Штрихкоды</h1>
     <p>Создавайте этикетки EAN-13 с данными товара и скачивайте PDF для печати.</p>
-    {recordId&&<span className="barcode-editing-indicator">Редактируется запись из архива</span>}
+    {recordId&&<span className="barcode-editing-indicator">{updateTarget?'Редактируется запись из архива':'Новый товар — будет сохранён отдельной этикеткой'}</span>}
    </div>
    <div className="barcode-heading-actions">
-    <button type="button" className="barcode-archive-open" onClick={openArchive}><Archive size={16}/> Архив</button>
-    <button type="button" className="barcode-reset-button" onClick={reset}><RotateCcw size={15}/> Новая этикетка</button>
+    <button type="button" className="barcode-archive-open" disabled={savingArchive} onClick={openArchive}><Archive size={16}/> Архив</button>
+    <button type="button" className="barcode-reset-button" disabled={savingArchive} onClick={reset}><RotateCcw size={15}/> Новая этикетка</button>
    </div>
   </div>
 
@@ -654,9 +669,10 @@ export default function BarcodeGenerator(){
     {exportError&&<div className="barcode-warning"><AlertCircle size={16}/>{exportError}</div>}
     {archiveNotice&&<div className="barcode-success"><CheckCircle2 size={16}/>{archiveNotice}</div>}
     {exportSuccess&&<div className="barcode-success"><CheckCircle2 size={16}/> PDF готов. Проверьте папку загрузок.</div>}
-    <button type="button" className="barcode-save-button" onClick={saveToArchive} disabled={savingArchive||!String(values.productName||'').trim()||(barcodeEnabled&&!codeResult.valid)}>
-     <Save size={16}/>{savingArchive?'Сохраняем…':recordId?'Сохранить изменения':'Сохранить в архив'}
+    <button type="button" className="barcode-save-button" onClick={()=>saveToArchive()} disabled={savingArchive||!String(values.productName||'').trim()||(barcodeEnabled&&!codeResult.valid)}>
+     <Save size={16}/>{savingArchive?'Сохраняем…':updateTarget?'Сохранить изменения':'Сохранить в архив'}
     </button>
+    {recordId&&!updateTarget&&<button type="button" className="barcode-save-button" disabled={savingArchive||!String(values.productName||'').trim()||(barcodeEnabled&&!codeResult.valid)} onClick={()=>{if(window.confirm('Заменить исходную этикетку в архиве? Чтобы сохранить обе этикетки, нажмите «Сохранить в архив».'))saveToArchive(true)}}>Обновить исходную этикетку</button>}
     <button type="button" className="primary barcode-download-button" onClick={downloadPdf} disabled={exporting||(barcodeEnabled&&!codeResult.valid)||renderMeta.overflow}>
      <Download size={17}/>{exporting?'Формируем PDF…':'Скачать PDF'}
     </button>

@@ -117,6 +117,36 @@ class BarcodeArchiveApiTests(unittest.TestCase):
             404,
         )
 
+    def test_archive_returns_all_seven_separately_saved_products(self):
+        ids = []
+        for index in range(7):
+            body = label_body(f"Товар {index}")
+            body["data"]["values"]["article"] = f"SKU-{index}"
+            response = self.client.post("/api/barcodes", headers=HEAD, json=body)
+            self.assertEqual(response.status_code, 201, response.text)
+            ids.append(response.json()["id"])
+        listed = self.client.get("/api/barcodes", headers=HEAD)
+        self.assertEqual(listed.status_code, 200, listed.text)
+        self.assertEqual(len(set(ids)), 7)
+        self.assertEqual({row["id"] for row in listed.json()["items"]}, set(ids))
+
+    def test_archive_list_has_no_implicit_500_record_limit(self):
+        response = self.client.post("/api/barcodes", headers=HEAD, json=label_body("Товар архив"))
+        self.assertEqual(response.status_code, 201, response.text)
+        item = response.json()
+        with main.store.db() as db:
+            db.executemany(
+                """INSERT INTO barcode_labels
+                   (id,user_id,product_name,search_name,barcode_code,created_at,updated_at,payload)
+                   SELECT ?,user_id,product_name,search_name,barcode_code,created_at,updated_at,payload
+                   FROM barcode_labels WHERE id=?""",
+                [(f"archive-test-{index}", item["id"]) for index in range(1000)],
+            )
+        for path in ("/api/barcodes", "/api/barcodes?q=Товар"):
+            listed = self.client.get(path, headers=HEAD)
+            self.assertEqual(listed.status_code, 200, listed.text)
+            self.assertEqual(len(listed.json()["items"]), 1001)
+
     def test_archive_is_private_to_each_user_and_does_not_require_ozon(self):
         created = self.client.post("/api/barcodes", headers=HEAD, json=label_body())
         self.assertEqual(created.status_code, 201, created.text)
