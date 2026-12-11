@@ -1,5 +1,6 @@
 import {useEffect,useId,useState} from 'react';
 import {BarChart3,Search} from 'lucide-react';
+import HistoryOrderCard,{OrderNumber} from './HistoryOrderCard';
 import {shipmentStatusSummary} from './shipment-status-summary.mjs';
 
 const number=value=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(value);
@@ -50,6 +51,7 @@ export default function MarketplaceHistory({title,entries,schemes,schemeLabel,al
    </select>
   </div>
   <div className="fbo-history-table"><Table key={[resetKey,scheme,status,query].join(':')} label={title} rows={rows}
-   pageSize={8} showPaginationSummary="pages" columns={columns}/></div>
+   pageSize={8} showPaginationSummary="pages" columns={columns.map(column=>column[0]==='number'?[column[0],column[1],value=><OrderNumber value={value}/>]:column)}
+   renderMobileRow={row=><HistoryOrderCard row={row} columns={columns} statusLabel={statusLabel}/>}/></div>
  </section>;
 }

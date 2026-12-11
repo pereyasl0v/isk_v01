@@ -51,10 +51,21 @@ function AppLoader(){return <div className="app-loading-screen" role="status" ar
   <p><span className="modern-loader-ring" aria-hidden="true"/>Подготавливаем рабочее пространство</p>
  </div>
 </div>}
-function Table({columns,rows,empty='Нет строк для отображения',onRowClick,pageSize=30,label="Таблица",showPaginationSummary=true,tableClassName}){
+function Table({columns,rows,empty='Нет строк для отображения',onRowClick,pageSize=30,label="Таблица",showPaginationSummary=true,tableClassName,renderMobileRow}){
  const [page,setPage]=useState(0);const pages=Math.ceil(rows.length/pageSize);const safe=Math.min(page,Math.max(pages-1,0));
- return <><ScrollTable label={label} stickyColumn={columns.length > 4}><table className={tableClassName}><thead><tr>{columns.map(c=><th key={c[0]}>{c[1]}</th>)}</tr></thead><tbody>{rows.slice(safe*pageSize,safe*pageSize+pageSize).map((r,i)=><tr key={i} {...(onRowClick?{className:"product-clickable-row",role:"button",tabIndex:0,onClick:()=>onRowClick(r),onKeyDown:e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();onRowClick(r)}}}:{})}>{columns.map(c=><td key={c[0]}>{c[2]?c[2](r[c[0]],r):String(r[c[0]]??'—')}</td>)}</tr>)}</tbody></table></ScrollTable>{!rows.length?<Empty text={empty} help="Проверьте загрузку и выбранные фильтры."/>:<div className="pagination">{showPaginationSummary==='pages'?<span aria-live="polite">Страница {safe+1} из {pages}</span>:showPaginationSummary&&<span>{num(rows.length)} строк · страница {safe+1} из {pages}</span>}<div><button disabled={safe===0} onClick={()=>setPage(safe-1)}>Назад</button><button disabled={safe>=pages-1} onClick={()=>setPage(safe+1)}>Далее</button></div></div>}</>
+ const visible=rows.slice(safe*pageSize,safe*pageSize+pageSize);
+ const table=<ScrollTable label={label} stickyColumn={columns.length>4}><table className={tableClassName}>
+  <thead><tr>{columns.map(c=><th key={c[0]}>{c[1]}</th>)}</tr></thead>
+  <tbody>{visible.map((r,i)=><tr key={i} {...(onRowClick?{className:"product-clickable-row",role:"button",tabIndex:0,onClick:()=>onRowClick(r),onKeyDown:e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();onRowClick(r)}}}:{})}>
+   {columns.map(c=><td key={c[0]}>{c[2]?c[2](r[c[0]],r):String(r[c[0]]??'—')}</td>)}
+  </tr>)}</tbody>
+ </table></ScrollTable>;
+ return <>
+  {renderMobileRow?<><div className="responsive-table-desktop">{table}</div><ul className="responsive-table-mobile" aria-label={label}>{visible.map((row,index)=><li key={row.id||row.number||index}>{renderMobileRow(row)}</li>)}</ul></>:table}
+  {!rows.length?<Empty text={empty} help="Проверьте загрузку и выбранные фильтры."/>:<div className="pagination">{showPaginationSummary==='pages'?<span aria-live="polite">Страница {safe+1} из {pages}</span>:showPaginationSummary&&<span>{num(rows.length)} строк · страница {safe+1} из {pages}</span>}<div><button disabled={safe===0} onClick={()=>setPage(safe-1)}>Назад</button><button disabled={safe>=pages-1} onClick={()=>setPage(safe+1)}>Далее</button></div></div>}
+ </>;
 }
+
 function Filter({value,set,placeholder='Поиск по названию, артикулу или SKU'}){return <label className="search"><Search size={17}/><input aria-label="Поиск" value={value} onChange={e=>set(e.target.value)} placeholder={placeholder}/></label>}
 function Card({label,value,note,icon:Icon=Package,to}){
  const contents=<><div className="metric-top"><span>{label}</span><Icon size={19}/></div><strong>{num(value)}</strong><small>{note}</small></>;

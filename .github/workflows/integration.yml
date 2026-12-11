@@ -45,6 +45,8 @@ jobs:
         working-directory: frontend
       - run: node --test src/state-polling.test.mjs
         working-directory: frontend
+      - run: node --test src/history-card.test.mjs
+        working-directory: frontend
       - run: node --test src/inventory-capitalization.test.mjs
         working-directory: frontend
       - run: npm run build
