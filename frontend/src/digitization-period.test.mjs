@@ -59,3 +59,13 @@ test('auto loading fetches only when a missing day is eligible',()=>{
  assert.equal(shouldAutoLoadDigitization({missing_days:['2026-11-22','2026-11-23']},before),true);
  assert.equal(shouldAutoLoadDigitization({missing_days:['2026-11-24']},after),false);
 });
+
+test('expense periods may include today without changing digitization defaults',()=>{
+ const now=new Date('2026-12-11T12:00:00Z');
+ assert.deepEqual(getDigitizationPeriod(1,now,true),{from:'2026-12-11',to:'2026-12-11'});
+ assert.deepEqual(getDigitizationPeriod(7,now,true),{from:'2026-12-05',to:'2026-12-11'});
+ assert.deepEqual(getDigitizationPeriod(1,now),{from:'2026-12-10',to:'2026-12-10'});
+});
+test('expense periods use Moscow today across local midnight and year boundaries',()=>{
+ assert.deepEqual(getDigitizationPeriod(7,new Date('2026-12-31T22:30:00Z'),true),{from:'2026-12-26',to:'2027-01-01'});
+});

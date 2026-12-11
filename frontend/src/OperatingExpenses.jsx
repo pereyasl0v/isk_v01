@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {Box,BriefcaseBusiness,ChartNoAxesColumn,Paperclip,Package,Pencil,Plus,ReceiptText,Search,Trash2,X} from 'lucide-react';
 import {Metric} from './DigitizationLayout';
 import ScrollTable from './ScrollTable';
+import DigitizationPeriodPicker from './DigitizationPeriodPicker';
 import {amountInCents,categories,removeOriginalSamples,expenseTotals,marketplaces,matchesExpense,moscowToday,scopes,validExpense} from './operating-expenses.mjs';
 import './operatingExpenses.css';
 
@@ -229,7 +230,7 @@ export default function OperatingExpenses({userId,api}){
   {storageError&&<p className="notice" role="status">{storageError}</p>}{message&&<div className="expense-feedback" role="status">{message}<button className="expense-icon-button" aria-label="Скрыть сообщение" onClick={()=>setMessage('')}><X size={16}/></button></div>}
   <section className="panel expense-filters" aria-label="Фильтры расходов">
    <label className="field expense-query">Поиск<span className="expense-search-input"><Search size={16}/><input aria-label="Поиск расходов" value={filters.query} onChange={event=>setFilter('query',event.target.value)} placeholder="Название, товар или поставка"/></span></label>
-   <div className="expense-date-fields"><label className="field">С даты<input type="date" aria-label="Начало периода расходов" value={filters.from} max={today} onChange={event=>setFilter('from',event.target.value)}/></label><span aria-hidden="true">—</span><label className="field">По дату<input type="date" aria-label="Конец периода расходов" value={filters.to} max={today} onChange={event=>setFilter('to',event.target.value)}/></label></div>
+   <div className="field expense-period"><span>Период</span><DigitizationPeriodPicker period={{from:filters.from,to:filters.to}} onChange={range=>setFilters(current=>({...current,...range}))} includeToday allowAllTime/></div>
    <label className="field">Категория<select aria-label="Категория" value={filters.category} onChange={event=>setFilter('category',event.target.value)}><option value="all">Все категории</option>{entries(categories)}</select></label>
    <label className="field">Маркетплейс<select aria-label="Маркетплейс" value={filters.marketplace} onChange={event=>setFilter('marketplace',event.target.value)}><option value="all">Все расходы</option>{entries(marketplaces)}</select></label>
    <label className="field">Привязка<select aria-label="Привязка" value={filters.scope} onChange={event=>setFilter('scope',event.target.value)}><option value="all">Все привязки</option>{entries(scopes)}</select></label>

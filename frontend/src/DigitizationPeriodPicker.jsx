@@ -19,7 +19,7 @@ const monthLabel=date=>date.toLocaleDateString('ru-RU',{month:'long',year:'numer
 const displayDate=value=>value?parseIso(value).toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric'}):'';
 const weekdayLabels=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
 
-function MonthCalendar({month,missingDays,rangeFrom,rangeTo,rangePreview,maxDate,onSelectDay,onHoverDay}){
+function MonthCalendar({month,missingDays,rangeFrom,rangeTo,rangePreview,maxDate,onSelectDay,onHoverDay,showCoverage}){
  const first=monthStart(month);
  const offset=(first.getDay()+6)%7;
  const dayCount=monthEnd(month).getDate();
@@ -53,7 +53,7 @@ function MonthCalendar({month,missingDays,rangeFrom,rangeTo,rangePreview,maxDate
      disabled={disabled}
      aria-label={displayDate(iso)+(missing?' — нет данных':'')}
      aria-pressed={start||end||inRange}
-     title={missing?'Нет локальных данных за этот день':'Есть локальные данные за этот день'}
+     title={showCoverage?(missing?'Нет локальных данных за этот день':'Есть локальные данные за этот день'):undefined}
      onMouseEnter={()=>onHoverDay(disabled?null:iso)}
      onMouseLeave={()=>onHoverDay(null)}
      onClick={()=>onSelectDay(iso)}
@@ -63,14 +63,14 @@ function MonthCalendar({month,missingDays,rangeFrom,rangeTo,rangePreview,maxDate
  </div>;
 }
 
-export default function DigitizationPeriodPicker({period,onChange,loadMissingDays,coverageVersion,initialPreset=null}){
+export default function DigitizationPeriodPicker({period,onChange,loadMissingDays,coverageVersion,initialPreset=null,includeToday=false,allowAllTime=false}){
  const {from:dateFrom,to:dateTo}=period;
- const maxClosedDay=getDigitizationPeriod(1).to;
- const [selectedPreset,setSelectedPreset]=useState(initialPreset);
+ const maxDay=getDigitizationPeriod(1,new Date(),includeToday).to;
+ const [selectedPreset,setSelectedPreset]=useState(allowAllTime&&!dateFrom&&!dateTo?'all':initialPreset);
  const [calendarOpen,setCalendarOpen]=useState(false);
  const calendarTrigger=useRef(null);
  const previousMonthButton=useRef(null);
- const [calendarMonth,setCalendarMonth]=useState(()=>monthStart(parseIso(dateFrom)));
+ const [calendarMonth,setCalendarMonth]=useState(()=>monthStart(parseIso(dateFrom||dateTo||maxDay)));
  const [rangeDraft,setRangeDraft]=useState(null);
  const [hoveredCalendarDay,setHoveredCalendarDay]=useState(null);
  const [calendarMissing,setCalendarMissing]=useState(new Set());
@@ -94,9 +94,10 @@ export default function DigitizationPeriodPicker({period,onChange,loadMissingDay
  },[calendarOpen,closeCalendar]);
 
  const choosePreset=preset=>{
+  if(preset==='all'){onChange({from:'',to:''});setSelectedPreset('all');closeCalendar();return}
   const range=preset==='month'
-   ? {from:isoDate(new Date(parseIso(maxClosedDay).getFullYear(),parseIso(maxClosedDay).getMonth(),1)),to:maxClosedDay}
-   : getDigitizationPeriod(preset==='yesterday'?1:preset);
+   ? {from:isoDate(new Date(parseIso(maxDay).getFullYear(),parseIso(maxDay).getMonth(),1)),to:maxDay}
+   : getDigitizationPeriod(preset==='today'||preset==='yesterday'?1:preset,new Date(),preset==='today'||(includeToday&&preset!=='yesterday'));
   onChange(range);
   setSelectedPreset(preset);
   setCalendarMonth(monthStart(parseIso(range.from)));
@@ -108,7 +109,7 @@ export default function DigitizationPeriodPicker({period,onChange,loadMissingDay
   let live=true;
   const from=isoDate(monthStart(calendarMonth));
   const visibleEnd=isoDate(monthEnd(addMonths(calendarMonth,1)));
-  const to=visibleEnd>maxClosedDay?maxClosedDay:visibleEnd;
+  const to=visibleEnd>maxDay?maxDay:visibleEnd;
   if(to<from){setCalendarMissing(new Set());setCalendarCoverageLoading(false);return;}
   setCalendarCoverageLoading(true);
   Promise.resolve().then(()=>loadMissingDays({from,to}))
@@ -116,7 +117,7 @@ export default function DigitizationPeriodPicker({period,onChange,loadMissingDay
    .catch(()=>{if(live)setCalendarMissing(new Set());})
    .finally(()=>{if(live)setCalendarCoverageLoading(false);});
   return()=>{live=false};
- },[calendarOpen,calendarMonth,maxClosedDay,loadMissingDays,coverageVersion]);
+ },[calendarOpen,calendarMonth,maxDay,loadMissingDays,coverageVersion]);
 
  const selectCalendarDay=day=>{
   if(!rangeDraft){
@@ -137,7 +138,14 @@ export default function DigitizationPeriodPicker({period,onChange,loadMissingDay
  const rangePreview=rangeDraft?.from&&hoveredCalendarDay
   ? {from:hoveredCalendarDay<rangeDraft.from?hoveredCalendarDay:rangeDraft.from,to:hoveredCalendarDay<rangeDraft.from?rangeDraft.from:hoveredCalendarDay}
   : null;
+ useEffect(()=>{
+  if(allowAllTime&&!dateFrom&&!dateTo)setSelectedPreset('all');
+  else setSelectedPreset(value=>value==='all'?null:value);
+ },[dateFrom,dateTo,allowAllTime]);
+
  const presetItems=[
+  ...(allowAllTime?[{id:'all',label:'За всё время'}]:[]),
+  ...(includeToday?[{id:'today',label:'Сегодня'}]:[]),
   {id:'yesterday',label:'Вчера'},
   {id:7,label:'7 дней'},
   {id:14,label:'14 дней'},
@@ -156,7 +164,7 @@ export default function DigitizationPeriodPicker({period,onChange,loadMissingDay
        aria-haspopup="dialog"
        onClick={()=>{
         if(!calendarOpen){
-         setCalendarMonth(monthStart(parseIso(dateFrom)));
+         setCalendarMonth(monthStart(parseIso(dateFrom||dateTo||maxDay)));
          setRangeDraft(null);
          setHoveredCalendarDay(null);
         }
@@ -164,7 +172,7 @@ export default function DigitizationPeriodPicker({period,onChange,loadMissingDay
        }}
       >
        <CalendarDays size={17}/>
-       <span>{rangeDraft?displayDate(rangeDraft.from)+' — выберите конец':displayDate(dateFrom)+' — '+displayDate(dateTo)}</span>
+       <span>{rangeDraft?displayDate(rangeDraft.from)+' — выберите конец':(!dateFrom&&!dateTo?'За всё время':(displayDate(dateFrom)||'…')+' — '+(displayDate(dateTo)||'…'))}</span>
        <ChevronDown size={16}/>
       </button>
       {calendarOpen&&<>
@@ -174,16 +182,16 @@ export default function DigitizationPeriodPicker({period,onChange,loadMissingDay
         <div className="digitization-calendar-topbar">
          <button type="button" aria-label="Предыдущий месяц" ref={previousMonthButton} onClick={()=>setCalendarMonth(month=>addMonths(month,-1))}><ChevronLeft size={17}/></button>
          <strong>{monthLabel(calendarMonth)}<span className="digitization-next-month-label"> — {monthLabel(addMonths(calendarMonth,1))}</span></strong>
-         <button type="button" aria-label="Следующий месяц" disabled={monthStart(addMonths(calendarMonth,1))>monthStart(parseIso(maxClosedDay))} onClick={()=>setCalendarMonth(month=>addMonths(month,1))}><ChevronRight size={17}/></button>
+         <button type="button" aria-label="Следующий месяц" disabled={monthStart(addMonths(calendarMonth,1))>monthStart(parseIso(maxDay))} onClick={()=>setCalendarMonth(month=>addMonths(month,1))}><ChevronRight size={17}/></button>
         </div>
         <div className="digitization-months">
-         <MonthCalendar month={calendarMonth} missingDays={calendarMissing} rangeFrom={rangeFrom} rangeTo={rangeTo} rangePreview={rangePreview} maxDate={maxClosedDay} onSelectDay={selectCalendarDay} onHoverDay={setHoveredCalendarDay}/>
-         <MonthCalendar month={addMonths(calendarMonth,1)} missingDays={calendarMissing} rangeFrom={rangeFrom} rangeTo={rangeTo} rangePreview={rangePreview} maxDate={maxClosedDay} onSelectDay={selectCalendarDay} onHoverDay={setHoveredCalendarDay}/>
+         <MonthCalendar month={calendarMonth} missingDays={calendarMissing} rangeFrom={rangeFrom} rangeTo={rangeTo} rangePreview={rangePreview} maxDate={maxDay} onSelectDay={selectCalendarDay} onHoverDay={setHoveredCalendarDay} showCoverage={Boolean(loadMissingDays)}/>
+         <MonthCalendar month={addMonths(calendarMonth,1)} missingDays={calendarMissing} rangeFrom={rangeFrom} rangeTo={rangeTo} rangePreview={rangePreview} maxDate={maxDay} onSelectDay={selectCalendarDay} onHoverDay={setHoveredCalendarDay} showCoverage={Boolean(loadMissingDays)}/>
         </div>
-        <div className="digitization-calendar-legend">
+        {loadMissingDays&&<div className="digitization-calendar-legend">
          <span className="digitization-missing-key"/><span>Нет данных</span>
          {calendarCoverageLoading&&<small>Проверяем локальную базу…</small>}
-        </div>
+        </div>}
        </div>
        <aside className="digitization-calendar-presets">
         <strong>Быстрый выбор</strong>

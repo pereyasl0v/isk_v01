@@ -88,30 +88,22 @@ body:has(.expense-dialog[open]){overflow:hidden}
 .expense-drop-zone{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;margin-top:12px;padding:13px 10px;border:1px dashed #b5cfc0;border-radius:9px;background:#f7faf8;color:#527660;text-align:center;cursor:pointer;transition:background .15s,border-color .15s}
 .expense-drop-zone svg{flex-shrink:0}.expense-drop-zone span{display:grid;gap:4px;min-width:0}.expense-drop-zone strong{font-size:12px;font-weight:600}.expense-drop-zone small{font-size:11px;line-height:1.5;color:#6b8273}.expense-drop-zone:hover:not(:disabled),.expense-drop-zone.is-dragging{border-color:#468f6a;background:#e5f3ea;color:#174f40}.expense-drop-zone:disabled{opacity:.6;cursor:default}
 
-/* Operating expense filters: blank dates and all categories are the defaults. */
-.expense-filters{display:flex;align-items:flex-end;flex-wrap:wrap;gap:16px;padding:20px!important}
-.expense-filters>.field{flex:1;min-width:140px}
-.expense-filters>.expense-query{flex:1.6;min-width:220px}
-.expense-filters input,.expense-filters select{min-width:0;width:100%;height:39px;font-size:12px;background:#fff}
-.expense-search-input{display:flex;align-items:center;gap:8px;border:1px solid #d8e0dc;border-radius:7px;padding-left:10px;color:#88a08f;background:#fff}
-.expense-search-input input{border:0;background:transparent;padding-left:0;box-shadow:none}
-.expense-date-fields{display:flex;align-items:flex-end;gap:8px;flex:1.6;min-width:264px}
-.expense-date-fields>.field{min-width:0;flex:1}
-.expense-date-fields>span{padding-bottom:10px;color:#a6b0a9}
-.expense-date-fields input{padding:9px 7px;font-size:11px}
-button.expense-filter-reset{height:39px;color:#597665;font-size:11px;background:#f6f9f7}
-.expense-filter-error{width:100%;color:#aa5146;font-size:12px;margin:0}
-@media(max-width:900px){
- .expense-filters{gap:14px}
- .expense-filters>.field,.expense-filters>.expense-query{flex:1 1 calc(50% - 14px);min-width:0}
- .expense-date-fields{flex:1 1 100%;min-width:0}
- .expense-filters input{font-size:14px}
-}
+/* One shared range picker and a bounded grid prevent native iOS date overflow. */
+.expense-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:end;gap:16px;padding:20px!important}
+.expense-filters>.field{min-width:0;margin:0}
+.expense-filters>.expense-query,.expense-filters>.expense-period{grid-column:span 2}
+.expense-filters input,.expense-filters select{min-width:0;max-width:100%;width:100%;height:42px;font-size:12px;background:#fff}
+.expense-search-input{display:flex;align-items:center;gap:8px;min-width:0;border:1px solid #d8e0dc;border-radius:7px;padding-left:10px;color:#88a08f;background:#fff}
+.expense-search-input input{border:0;background:transparent;padding-left:0;box-shadow:none;width:100%;min-width:0}
+.expense-period .digitization-range-trigger{background:#fff}
+button.expense-filter-reset{height:42px;min-width:0;width:100%;color:#597665;font-size:12px;background:#f6f9f7}
+.expense-filter-error{grid-column:1/-1;color:#aa5146;font-size:12px;margin:0}
+@media(max-width:1020px){.expense-filters:has(.digitization-range-popover){position:relative;z-index:60}}
 @media(max-width:700px){
- .expense-filters{padding:16px!important}
- .expense-filters>.expense-query{flex-basis:100%}
- .expense-filters select{font-size:12px;padding:10px 8px}
- .expense-filters input{font-size:16px}
- .expense-date-fields input{font-size:13px}
+ .expense-filters{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 12px;padding:16px!important}
+ .expense-filters>.expense-query,.expense-filters>.expense-period{grid-column:1/-1}
+ .expense-filters select,.expense-filters input{font-size:16px;padding:10px 8px}
+ .expense-filters .expense-search-input input{padding-left:0}
+ .expense-period .digitization-range-trigger{min-height:44px}
 }
-@media(max-width:360px){.expense-filters>.field{flex-basis:100%}}
+@media(max-width:380px){.expense-filters{grid-template-columns:minmax(0,1fr)}.expense-filters>.field{grid-column:1}}

@@ -11,11 +11,12 @@ function moscowCalendarDate(value){
 /**
  * Returns an inclusive range ending yesterday in Moscow time, matching Ozon's
  * reporting-day boundary. A 7-day range includes yesterday and the prior 6 days.
+ * Non-reporting sections may opt into a range ending today via includeToday.
  */
-export function getDigitizationPeriod(days, now=new Date()){
+export function getDigitizationPeriod(days, now=new Date(), includeToday=false){
  if(!Number.isInteger(days)||days<1)throw new RangeError('days must be a positive integer');
  const end=moscowCalendarDate(now);
- end.setUTCDate(end.getUTCDate()-1);
+ if(!includeToday)end.setUTCDate(end.getUTCDate()-1);
  const start=new Date(end);
  start.setUTCDate(start.getUTCDate()-(days-1));
  return {from:start.toISOString().slice(0,10),to:end.toISOString().slice(0,10)};
