@@ -549,7 +549,7 @@ export default function MarketCalculator({ shipment } = {}) {
           <BatchOutput label="Доставка до Ростова, ₽/м³" value={validContainerVolume ? money(rostovFreightRateRubPerM3(draft.route1)) : "—"} />
           <NumberField label="Доля доставки под пошлину" value={draft.route1.dutyableFreightPercent} onChange={value => updateRoute("route1", "dutyableFreightPercent", value)} unit="%" step="0.1" />
           <NumberField label="НДС" value={draft.route1.vatPercent} onChange={value => updateRoute("route1", "vatPercent", value)} unit="%" step="0.1" />
-          <NumberField label="Мой налог" value={draft.route1.ownTaxPercent} onChange={value => updateRoute("route1", "ownTaxPercent", value)} unit="%" step="0.1" help="По формуле из файла «2»" />
+          <NumberField label="Мой налог" value={draft.route1.ownTaxPercent} onChange={value => updateRoute("route1", "ownTaxPercent", value)} unit="%" step="0.1" />
           </>}
         </div>
         <fieldset className="mc-input-section mc-onward-delivery">
