@@ -29,9 +29,7 @@ export default function WbSupplyPlan({data, busy, error, refresh}) {
  const observedDays=coverage.days;
  const missingDays=useCallback(range=>Promise.resolve(wbPlanningMissingDays(activity,range)),[activity]);
  const needsHistory=!coverage.complete;
- const update=()=>needsHistory
-  ?refresh('account',wbPlanningSyncPeriod(activity,period),true)
-  :refresh('stocks');
+ const update=()=>refresh('account',wbPlanningSyncPeriod(activity,period),true);
  const leadDays = Number(lead);
  const validLead = lead!==''&&Number.isInteger(leadDays)&&leadDays>=0&&leadDays<=365;
  const text = query.trim().toLocaleLowerCase('ru-RU');
@@ -75,8 +73,8 @@ export default function WbSupplyPlan({data, busy, error, refresh}) {
     <DigitizationPeriodPicker period={period} onChange={choosePeriod} includeToday loadMissingDays={missingDays} coverageVersion={activity?.at}/>
     <div className="wb-planning-data-status">
      <span className={needsHistory?'missing':''}><Database size={15}/>{coverage.complete?'История загружена · '+observedDays+' дн.':coverage.valid?(coverage.missing.length?'Загружено '+(observedDays-coverage.missing.length)+' из '+observedDays+' дн.':'Нужна детализация заказов по дням'):'Выберите период до 90 дней'}</span>
-     <button type="button" className="primary" disabled={busy||!coverage.valid||(!data&&!error)} onClick={update}>
-      <RefreshCw size={15}/>{needsHistory?(activity?'Догрузить данные':'Загрузить данные'):'Обновить остатки'}
+     <button type="button" className="primary" disabled={busy||!coverage.valid||(!data&&!error)} onClick={update} title="Обновить остатки и историю заказов">
+      <RefreshCw size={15}/>Обновить
      </button>
     </div>
    </div>
@@ -89,7 +87,7 @@ export default function WbSupplyPlan({data, busy, error, refresh}) {
   {!coverage.valid&&<p className="forecast-warning" role="alert">Выберите период в пределах последних 90 дней с окончанием не позже сегодня.</p>}
   {!validLead&&<p className="forecast-warning">Укажите срок поставки от 0 до 365 дней.</p>}
   {error&&<p className="forecast-warning" role="alert">{error}</p>}
-  {!forecast.length&&<div className="empty"><h3>{!data?'Читаем сохранённые данные…':needsHistory?'Недостаточно истории за выбранный период':!stocks?'Остатки пока не загружены':'Нет товаров для расчёта'}</h3><p>{needsHistory?'Уже загруженные в «Обзоре» дни используются автоматически. Для недостающих нажмите «'+(activity?'Догрузить данные':'Загрузить данные')+'».':!stocks?'История уже есть. Нажмите «Обновить остатки».':'Проверьте наличие товаров в отчёте WB.'}</p></div>}
+  {!forecast.length&&<div className="empty"><h3>{!data?'Читаем сохранённые данные…':needsHistory?'Недостаточно истории за выбранный период':!stocks?'Остатки пока не загружены':'Нет товаров для расчёта'}</h3><p>{needsHistory?'Уже загруженные в «Обзоре» дни используются автоматически. Нажмите «Обновить», чтобы загрузить остатки и историю заказов.':!stocks?'История уже есть. Нажмите «Обновить», чтобы обновить остатки и историю заказов.':'Проверьте наличие товаров в отчёте WB.'}</p></div>}
   {forecast.length>0&&cards.length===0&&<div className="empty"><h3>Товары не найдены</h3><p>Проверьте поиск и фильтры.</p></div>}
   {cards.map(group=><ForecastProductCard key={group.article} name={group.name} article={group.article} metrics={<>
    <div className="forecast-product-total">

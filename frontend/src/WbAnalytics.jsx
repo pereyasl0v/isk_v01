@@ -9,7 +9,7 @@ import StockInventoryLayout from './StockInventoryLayout';
 import {DigitizationPage, DigitizationPeriodCard} from './DigitizationLayout';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Boxes, CircleCheck, Database, Package, RefreshCw, Truck, Warehouse} from 'lucide-react';
-import {WB_ACTIVITY_REFRESH_MS, wbActivityFresh, wbOverviewPeriod} from './wb-overview-period.mjs';
+import {WB_ACTIVITY_REFRESH_MS, wbActivityFresh, wbAccountPeriod, wbOverviewPeriod} from './wb-overview-period.mjs';
 import {salesSelectionWindow} from './sales-chart-range.mjs';
 
 const format = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 2});
@@ -100,9 +100,9 @@ function WbStocks({stocks, articles, refresh, busy}) {
   only={only} setOnly={setOnly} onlyLabel="Только склады с доступным остатком"
   groups={cards} columns={wbStockColumns} updatedAt={stocks?.at} totalLabel="Доступно к продаже"
   emptyTitle={stocks?'Карточки не найдены':'Остатки пока не загружены'}
-  emptyHelp={stocks?'Проверьте поиск и фильтры.':'Нажмите «Обновить остатки», чтобы загрузить данные WB.'}
+  emptyHelp={stocks?'Проверьте поиск и фильтры.':'Нажмите «Обновить», чтобы загрузить остатки и историю заказов WB.'}
   actions={<button type="button" className="primary" disabled={busy}
-   onClick={refresh}>Обновить остатки <RefreshCw size={16}/></button>}/>;
+   onClick={refresh} title="Обновить остатки и историю заказов">Обновить <RefreshCw size={16}/></button>}/>;
 }
 
 export default function WbAnalytics({section, accountId, api, Table, Card, SalesChart,analytics}) {
@@ -215,9 +215,9 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
  }
  if(section==='stocks')return <>
   {(error||data?.job?.error)&&<p className="notice" role="alert">{error||data.job.error}</p>}
-  {lock&&<p className="notice" role="status">Загружаем остатки WB.</p>}
+  {lock&&<p className="notice" role="status">Обновляем остатки и историю заказов WB.</p>}
   <WbStocks stocks={data?.stocks} articles={data?.activity?.articles||{}}
-   refresh={()=>sync('stocks')} busy={lock}/>
+   refresh={()=>sync('account',wbAccountPeriod(data?.activity,new Date(),analytics.requestedFrom),true)} busy={lock}/>
  </>;
  if(section==='forecast')return <WbSupplyPlan data={data}
   busy={lock} error={error||data?.job?.error} refresh={sync}/>;

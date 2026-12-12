@@ -46,7 +46,7 @@ export function wbPlanningForecast(stocks,activity,period,now=new Date()){
 }
 export function wbPlanningSyncPeriod(activity,period,now=new Date()){
  const fallback=wbOverviewPeriod(14,now),oldest=wbOverviewPeriod(90,now).from;
- const choices=[period.from,activity?.start].filter(iso);
+ const choices=[fallback.from,period.from,activity?.start].filter(iso);
  const earliest=choices.sort()[0]||fallback.from;
  return {from:earliest<oldest?oldest:earliest,to:moscowToday(now)};
 }

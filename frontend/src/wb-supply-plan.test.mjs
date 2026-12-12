@@ -56,3 +56,7 @@ test('legacy history fallback deduplicates SRIDs and excludes cancelled and unkn
  const forecast=wbPlanningForecast(stocks,base,{from:'2026-12-12',to:'2026-12-12'},now);
  assert.equal(forecast.find(row=>row.model==='FBW').orders,1);
 });
+
+test('planning refresh includes the common overview window even for a one-day selection',()=>{
+ assert.deepEqual(wbPlanningSyncPeriod(null,{from:'2026-12-12',to:'2026-12-12'},now),{from:'2026-11-29',to:'2026-12-12'});
+});
