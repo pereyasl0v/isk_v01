@@ -11,6 +11,9 @@ export const DEFAULT_ROUTE1 = {
   vatPercent: 22,
   ownTaxPercent: 20,
   deliveryToSpbRub: 0,
+  transportMode: "rates",
+  fixedTransportRub: 0,
+  spbDeliveryRub: 0,
   loadersRub: 0,
   unloadersRub: 0,
   otherRub: 0,
@@ -26,6 +29,9 @@ export const DEFAULT_ROUTE2 = {
   boxCount: 0,
   grossWeightKg: 0,
   deliveryToSpbRub: 0,
+  transportMode: "rates",
+  fixedTransportRub: 0,
+  spbDeliveryRub: 0,
   deliveryToHomeRub: 0,
   loadersRub: 0,
   packingRub: 0,
@@ -144,9 +150,14 @@ export function calculatePreliminaryCost(draft) {
 
   const warnings = [];
   const packagingPercent = draft?.packagingWeightPercent;
+  const deliveryShares = shares(products.map(product => ({...product, grossWeightKg: 0})), "weight");
+  if ([...(selectedRoute !== "route2" ? [route1] : []), ...(selectedRoute !== "route1" ? [route2] : [])].some(route => n(route.spbDeliveryRub) || route.transportMode === "fixed") && products.some(product => !product.netWeightKg)) {
+    warnings.push("Для распределения доставки укажите вес всех товаров. Если общий вес равен нулю, сумма распределяется по количеству.");
+  }
   const totalQuantity = products.reduce((sum, product) => sum + Math.max(1, n(product.quantity)), 0);
   const calculateRostov = () => {
-    const freightRate = rostovFreightRateRubPerM3(route1);
+    const fixedTransport = route1.transportMode === "fixed";
+    const freightRate = fixedTransport ? 0 : rostovFreightRateRubPerM3(route1);
     const route1Shares = shares(products, route1.allocationMethod);
     const route1Shared = packagingPercent == null
       ? n(route1.deliveryToSpbRub) + n(route1.loadersRub) + n(route1.unloadersRub) + n(route1.otherRub)
@@ -158,7 +169,7 @@ export function calculatePreliminaryCost(draft) {
       const supplierTotalYuan = purchaseBaseYuan(product) + deliveryToGuangzhouYuan;
       const goodsRub = supplierTotalYuan * n(commonRate ?? route1.yuanToRubRate)
         * (1 + n(route1.purchaseMarkupPercent) / 100);
-      const freightToRostovRub = n(product.volumeM3) * freightRate;
+      const freightToRostovRub = fixedTransport ? n(route1.fixedTransportRub) * deliveryShares[index] : n(product.volumeM3) * freightRate;
       const taxableFreightRub = freightToRostovRub * n(route1.dutyableFreightPercent) / 100;
       const dutyGoodsRub = goodsRub * n(product.dutyPercent) / 100;
       const dutyFreightRub = taxableFreightRub * n(product.dutyPercent) / 100;
@@ -166,7 +177,8 @@ export function calculatePreliminaryCost(draft) {
       const vatFreightRub = taxableFreightRub * n(route1.vatPercent) / 100;
       const taxBase = freightToRostovRub + goodsRub + dutyGoodsRub + dutyFreightRub + vatGoodsRub + vatFreightRub;
       const ownTaxRub = taxBase * n(route1.ownTaxPercent) / 100;
-      const allocatedAdditionalRub = route1Shared * route1Shares[index];
+      const spbDeliveryRub = n(route1.spbDeliveryRub) * deliveryShares[index];
+      const allocatedAdditionalRub = route1Shared * route1Shares[index] + spbDeliveryRub;
       const totalRub = taxBase + ownTaxRub + allocatedAdditionalRub;
       if (freightRate && !n(product.volumeM3)) {
         warnings.push("«" + (product.name || "Без названия") + "»: укажите размеры одной штуки или общий объём коробок для расчёта доставки через Ростов.");
@@ -176,6 +188,8 @@ export function calculatePreliminaryCost(draft) {
         supplierTotalYuan,
         yuanToRubRate: n(commonRate ?? route1.yuanToRubRate),
         freightRateRubPerM3: freightRate,
+        transportMode: route1.transportMode,
+        spbDeliveryRub,
         goodsRub,
         freightToRostovRub,
         taxableFreightRub,
@@ -192,7 +206,7 @@ export function calculatePreliminaryCost(draft) {
     });
     const totalRub = route1Rows.reduce((sum, row) => sum + row.totalRub, 0);
     return { rows: route1Rows, summary: {
-      totalRub, averageCostPerUnit: totalRub / totalQuantity, sharedExpensesRub: route1Shared, totalQuantity,
+      totalRub, averageCostPerUnit: totalRub / totalQuantity, sharedExpensesRub: route1Shared + n(route1.spbDeliveryRub), spbDeliveryRub: n(route1.spbDeliveryRub), transportRub: route1Rows.reduce((sum,row)=>sum+row.freightToRostovRub,0), totalQuantity,
     } };
   };
   const calculateSouthGates = () => {
@@ -218,7 +232,7 @@ export function calculatePreliminaryCost(draft) {
 
     const transportUsd = n(route2.autoFreightUsdPerKg) * grossWeight
       + n(route2.packagingPerBoxUsd) * n(route2.boxCount);
-    const transportRub = transportUsd * n(route2.usdToYuanRate) * n(commonRate ?? route2.freightYuanToRubRate);
+    const transportRub = route2.transportMode === "fixed" ? n(route2.fixedTransportRub) : transportUsd * n(route2.usdToYuanRate) * n(commonRate ?? route2.freightYuanToRubRate);
     const route2Shared = packagingPercent == null
       ? n(route2.deliveryToSpbRub) + n(route2.deliveryToHomeRub) + n(route2.loadersRub) + n(route2.packingRub) + n(route2.otherRub)
       : 0;
@@ -232,7 +246,8 @@ export function calculatePreliminaryCost(draft) {
       const purchaseTotalYuan = purchaseBaseYuan(product) + deliveryToGuangzhouYuan;
       const purchaseRub = purchaseTotalYuan * n(commonRate ?? route2.purchaseYuanToRubRate);
       const allocatedTransportRub = transportRub * route2Shares[index];
-      const sharedExpensesRub = route2Shared * route2Shares[index];
+      const spbDeliveryRub = n(route2.spbDeliveryRub) * route2Shares[index];
+      const sharedExpensesRub = route2Shared * route2Shares[index] + spbDeliveryRub;
       const totalRub = purchaseRub + allocatedTransportRub + sharedExpensesRub;
       return {
         id: product.id,
@@ -246,6 +261,8 @@ export function calculatePreliminaryCost(draft) {
         freightYuanToRubRate: n(commonRate ?? route2.freightYuanToRubRate),
         purchaseRub,
         transportRub: allocatedTransportRub,
+        transportMode: route2.transportMode,
+        spbDeliveryRub,
         sharedExpensesRub,
         totalRub,
         costPerUnit: totalRub / quantity,
@@ -255,7 +272,7 @@ export function calculatePreliminaryCost(draft) {
     const route2Total = route2Rows.reduce((sum, row) => sum + row.totalRub, 0);
     return { rows: route2Rows, summary: {
       totalRub: route2Total, averageCostPerUnit: route2Total / totalQuantity,
-      transportRub, sharedExpensesRub: route2Shared, grossWeightKg: grossWeight,
+      transportRub, sharedExpensesRub: route2Shared + n(route2.spbDeliveryRub), spbDeliveryRub: n(route2.spbDeliveryRub), grossWeightKg: grossWeight,
       netWeightKg: totalNetWeight, totalQuantity,
     } };
   };

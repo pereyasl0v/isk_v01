@@ -20,6 +20,9 @@ DEFAULT_ROUTE1 = {
     "vatPercent": 22.0,
     "ownTaxPercent": 20.0,
     "deliveryToSpbRub": 0.0,
+    "transportMode": "rates",
+    "fixedTransportRub": 0.0,
+    "spbDeliveryRub": 0.0,
     "loadersRub": 0.0,
     "unloadersRub": 0.0,
     "otherRub": 0.0,
@@ -34,6 +37,9 @@ DEFAULT_ROUTE2 = {
     "boxCount": 0.0,
     "grossWeightKg": 0.0,
     "deliveryToSpbRub": 0.0,
+    "transportMode": "rates",
+    "fixedTransportRub": 0.0,
+    "spbDeliveryRub": 0.0,
     "deliveryToHomeRub": 0.0,
     "loadersRub": 0.0,
     "packingRub": 0.0,
@@ -54,8 +60,8 @@ PRODUCT_NUMBER_FIELDS = (
     "netWeightKg",
     "unitNetWeightG",
 )
-ROUTE1_NUMBER_FIELDS = tuple(k for k in DEFAULT_ROUTE1 if k not in ("allocationMethod",))
-ROUTE2_NUMBER_FIELDS = tuple(DEFAULT_ROUTE2)
+ROUTE1_NUMBER_FIELDS = tuple(k for k in DEFAULT_ROUTE1 if k not in ("allocationMethod", "transportMode"))
+ROUTE2_NUMBER_FIELDS = tuple(k for k in DEFAULT_ROUTE2 if k != "transportMode")
 
 
 def _number(value: Any, field: str, default: float = 0.0, maximum: float = 1_000_000_000) -> float:
@@ -124,14 +130,14 @@ def clean_preliminary_cost(raw: Any) -> dict:
     route1 = {
         key: _number(route1_raw.get(key), key, default)
         for key, default in DEFAULT_ROUTE1.items()
-        if key != "allocationMethod"
+        if key not in ("allocationMethod", "transportMode")
     }
     if "usdToRubRate" in route1_raw:
         route1["usdToRubRate"] = _number(route1_raw["usdToRubRate"], "Курс доллара")
     if "containerCostUsd" in route1_raw or "containerVolumeM3" in route1_raw:
         route1["containerCostUsd"] = _number(route1_raw.get("containerCostUsd"), "Стоимость контейнера")
         volume = _number(route1_raw.get("containerVolumeM3"), "Полезный объём контейнера")
-        if volume <= 0 and raw.get("selectedRoute") != "route2":
+        if volume <= 0 and raw.get("selectedRoute") != "route2" and route1_raw.get("transportMode") != "fixed":
             raise ValueError("Укажите полезный объём контейнера больше нуля.")
         route1["containerVolumeM3"] = volume
     route1["allocationMethod"] = str(route1_raw.get("allocationMethod") or "volume")
@@ -144,8 +150,13 @@ def clean_preliminary_cost(raw: Any) -> dict:
     route2_raw = raw.get("route2") if isinstance(raw.get("route2"), dict) else {}
     route2 = {
         key: _number(route2_raw.get(key), key, default)
-        for key, default in DEFAULT_ROUTE2.items()
+        for key, default in DEFAULT_ROUTE2.items() if key != "transportMode"
     }
+    for route, route_raw in ((route1, route1_raw), (route2, route2_raw)):
+        mode = route_raw.get("transportMode", "rates")
+        if mode not in ("rates", "fixed"):
+            raise ValueError("Выберите способ расчёта доставки.")
+        route["transportMode"] = mode
     result = {"products": products, "route1": route1, "route2": route2}
     if "yuanToRubRate" in raw:
         result["yuanToRubRate"] = _number(raw["yuanToRubRate"], "Курс юаня")
@@ -248,10 +259,16 @@ def calculate_preliminary_cost(data: dict) -> dict:
     packaging_percent = data.get("packagingWeightPercent")
     total_quantity = sum(p["quantity"] for p in products)
     warnings = []
+    delivery_shares = _shares([{**p, "grossWeightKg": 0} for p in products], "weight")
+    if any(r.get("spbDeliveryRub", 0) or r.get("transportMode") == "fixed" for key, r in (("route1", r1), ("route2", r2)) if selected_route is None or selected_route == key) and any(not p["netWeightKg"] for p in products):
+        warnings.append("Для распределения доставки укажите вес всех товаров. Если общий вес равен нулю, сумма распределяется по количеству.")
 
     def calculate_rostov():
         usd_rate = r1.get("usdToRubRate", DEFAULT_ROSTOV_USD_RATE)
-        if "containerCostUsd" in r1:
+        fixed_transport = r1.get("transportMode") == "fixed"
+        if fixed_transport:
+            freight_rate = 0
+        elif "containerCostUsd" in r1:
             freight_rate = r1["containerCostUsd"] * usd_rate / r1["containerVolumeM3"]
         else:
             freight_rate = r1["freightRateRubPerM3"] * (usd_rate / DEFAULT_ROSTOV_USD_RATE)
@@ -260,11 +277,11 @@ def calculate_preliminary_cost(data: dict) -> dict:
             "deliveryToSpbRub", "loadersRub", "unloadersRub", "otherRub"
         )) if packaging_percent is None else 0
         route1_rows = []
-        for product, share in zip(products, route1_shares):
+        for product, share, delivery_share in zip(products, route1_shares, delivery_shares):
             quantity = product["quantity"]
             supplier_yuan = _purchase_base_yuan(product) + _china_delivery_yuan(product, "route1")
             goods_rub = supplier_yuan * (common_rate if common_rate is not None else r1["yuanToRubRate"]) * (1 + r1["purchaseMarkupPercent"] / 100)
-            freight_rub = product["volumeM3"] * freight_rate
+            freight_rub = r1["fixedTransportRub"] * delivery_share if fixed_transport else product["volumeM3"] * freight_rate
             taxable_freight = freight_rub * r1["dutyableFreightPercent"] / 100
             duty_goods = goods_rub * product["dutyPercent"] / 100
             duty_freight = taxable_freight * product["dutyPercent"] / 100
@@ -272,7 +289,8 @@ def calculate_preliminary_cost(data: dict) -> dict:
             vat_freight = taxable_freight * r1["vatPercent"] / 100
             tax_base = freight_rub + goods_rub + duty_goods + duty_freight + vat_goods + vat_freight
             own_tax = tax_base * r1["ownTaxPercent"] / 100
-            extra = route1_shared * share
+            spb_delivery = r1.get("spbDeliveryRub", 0) * delivery_share
+            extra = route1_shared * share + spb_delivery
             base_total = tax_base + own_tax
             total = base_total + extra
             route1_rows.append({
@@ -280,6 +298,8 @@ def calculate_preliminary_cost(data: dict) -> dict:
                 "supplierTotalYuan": supplier_yuan,
                 "yuanToRubRate": common_rate if common_rate is not None else r1["yuanToRubRate"],
                 "freightRateRubPerM3": freight_rate,
+                "transportMode": r1.get("transportMode", "rates"),
+                "spbDeliveryRub": spb_delivery,
                 "goodsRub": goods_rub,
                 "freightToRostovRub": freight_rub,
                 "taxableFreightRub": taxable_freight,
@@ -300,7 +320,9 @@ def calculate_preliminary_cost(data: dict) -> dict:
         route1_summary = {
             "totalRub": route1_total,
             "averageCostPerUnit": route1_total / total_quantity if total_quantity else 0.0,
-            "sharedExpensesRub": route1_shared,
+            "sharedExpensesRub": route1_shared + r1.get("spbDeliveryRub", 0),
+            "spbDeliveryRub": r1.get("spbDeliveryRub", 0),
+            "transportRub": sum(row["freightToRostovRub"] for row in route1_rows),
             "totalQuantity": total_quantity,
         }
         return route1_rows, route1_summary
@@ -331,7 +353,7 @@ def calculate_preliminary_cost(data: dict) -> dict:
                 warnings.append("Маршрут через Южные ворота: укажи вес нетто одной единицы для точного распределения доставки.")
 
         transport_usd = r2["autoFreightUsdPerKg"] * gross_weight + r2["packagingPerBoxUsd"] * r2["boxCount"]
-        transport_rub = transport_usd * r2["usdToYuanRate"] * (common_rate if common_rate is not None else r2["freightYuanToRubRate"])
+        transport_rub = r2["fixedTransportRub"] if r2.get("transportMode") == "fixed" else transport_usd * r2["usdToYuanRate"] * (common_rate if common_rate is not None else r2["freightYuanToRubRate"])
         route2_shared = sum(r2[key] for key in (
             "deliveryToSpbRub", "deliveryToHomeRub", "loadersRub", "packingRub", "otherRub"
         )) if packaging_percent is None else 0
@@ -343,7 +365,8 @@ def calculate_preliminary_cost(data: dict) -> dict:
             purchase_yuan = _purchase_base_yuan(product) + _china_delivery_yuan(product, "route2")
             purchase_rub = purchase_yuan * (common_rate if common_rate is not None else r2["purchaseYuanToRubRate"])
             allocated_transport = transport_rub * share
-            allocated_shared = route2_shared * share
+            spb_delivery = r2.get("spbDeliveryRub", 0) * share
+            allocated_shared = route2_shared * share + spb_delivery
             total = purchase_rub + allocated_transport + allocated_shared
             route2_rows.append({
                 "id": product["id"],
@@ -356,6 +379,8 @@ def calculate_preliminary_cost(data: dict) -> dict:
                 "freightYuanToRubRate": common_rate if common_rate is not None else r2["freightYuanToRubRate"],
                 "purchaseRub": purchase_rub,
                 "transportRub": allocated_transport,
+                "transportMode": r2.get("transportMode", "rates"),
+                "spbDeliveryRub": spb_delivery,
                 "sharedExpensesRub": allocated_shared,
                 "totalRub": total,
                 "costPerUnit": total / quantity,
@@ -368,7 +393,8 @@ def calculate_preliminary_cost(data: dict) -> dict:
             "totalRub": route2_total,
             "averageCostPerUnit": route2_total / total_quantity if total_quantity else 0.0,
             "transportRub": transport_rub,
-            "sharedExpensesRub": route2_shared,
+            "sharedExpensesRub": route2_shared + r2.get("spbDeliveryRub", 0),
+            "spbDeliveryRub": r2.get("spbDeliveryRub", 0),
             "grossWeightKg": gross_weight,
             "netWeightKg": total_net_weight,
             "totalQuantity": total_quantity,

@@ -61,3 +61,40 @@ test('Chinese delivery is counted once according to the inclusion flag on both r
   p.chinaDeliveryIncluded=true;
  }
 });
+
+for (const route of ['route1','route2']) {
+ test(route+': fixed delivery and onward delivery conserve the quoted amounts by weight',()=>{
+  const draft=createDraft();draft.selectedRoute=route;
+  draft.products=[{...createProduct(),name:'Лёгкий',quantity:10,unitNetWeightG:100},
+   {...createProduct(),name:'Тяжёлый',quantity:20,unitNetWeightG:200}];
+  Object.assign(draft[route],{transportMode:'fixed',fixedTransportRub:5000,spbDeliveryRub:1500,
+   containerVolumeM3:0,dutyableFreightPercent:0,vatPercent:0,ownTaxPercent:0});
+  const result=calculatePreliminaryCost(draft);
+  const costs=result.products.map(p=>p[route]);
+  assert.equal(result.summary[route].transportRub,5000);
+  assert.equal(result.summary[route].spbDeliveryRub,1500);
+  assert.equal(result.summary[route].totalRub,6500);
+  assert.deepEqual(costs.map(p=>p.spbDeliveryRub),[300,1200]);
+  assert.deepEqual(costs.map(p=>route==='route1'?p.freightToRostovRub:p.transportRub),[1000,4000]);
+  assert.deepEqual(costs.map(p=>p.costPerUnit),[130,260]);
+  // Inactive rates and packaging charges cannot change a fixed quote.
+  Object.assign(draft[route],{usdToRubRate:999,containerCostUsd:999999,autoFreightUsdPerKg:999,boxCount:99,packagingPerBoxUsd:999,usdToYuanRate:999,freightYuanToRubRate:999});
+  assert.equal(calculatePreliminaryCost(draft).summary[route].totalRub,6500);
+  draft.products.forEach(p=>p.unitNetWeightG=0);
+  const noWeight=calculatePreliminaryCost(draft);
+  assert.ok(Math.abs(noWeight.summary[route].totalRub-6500)<1e-8);
+  assert.ok(noWeight.warnings.some(w=>w.includes('по количеству')));
+ });
+ test(route+': onward rouble delivery is added once after taxes in both transport modes',()=>{
+  const {draft}=workbookDraft();draft.selectedRoute=route;
+  draft.products.forEach(p=>p.unitNetWeightG=100);
+  for(const mode of ['rates','fixed']) {
+   Object.assign(draft[route],{transportMode:mode,fixedTransportRub:5000,spbDeliveryRub:0});
+   const before=calculatePreliminaryCost(draft);
+   draft[route].spbDeliveryRub=1733.75;
+   const after=calculatePreliminaryCost(draft);
+   assert.ok(Math.abs(after.summary[route].totalRub-before.summary[route].totalRub-1733.75)<1e-7);
+   assert.ok(Math.abs(after.products.reduce((sum,p)=>sum+p[route].spbDeliveryRub,0)-1733.75)<1e-7);
+  }
+ });
+}
