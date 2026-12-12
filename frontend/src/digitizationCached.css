@@ -126,3 +126,11 @@
  .digitization-comparison-status{align-items:flex-start}
  .digitization-comparison-status button{width:100%}
 }
+
+.digitization-operations-table{table-layout:fixed;width:100%;min-width:0!important}
+.digitization-operations-table th:first-child{width:55%}
+.digitization-operations-table th:nth-child(2){width:15%}
+.digitization-operations-table th:last-child{width:30%}
+.digitization-operations-table th,.digitization-operations-table td{overflow-wrap:normal;word-break:normal}
+.digitization-operations-table th:nth-child(2),.digitization-operations-table td:nth-child(2){text-align:center}
+.digitization-operations-table th:last-child,.digitization-operations-table td:last-child{text-align:right}

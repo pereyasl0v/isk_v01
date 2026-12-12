@@ -1,3 +1,4 @@
+import DigitizationOperations from "./DigitizationOperations";
 import {ComparisonVisibilityContext, DigitizationLayout, DigitizationSection, Metric} from './DigitizationLayout';
 import ScrollTable from "./ScrollTable";
 import {useEffect, useMemo, useRef, useState} from 'react';
@@ -19,11 +20,6 @@ const n=v=>{const x=Number(v);return Number.isFinite(x)?x:0};
 const divide=(a,b)=>n(b)?n(a)/n(b):null;
 const percent=(a,b)=>n(b)?n(a)/n(b)*100:null;
 const round=(v,d=2)=>v===null||v===undefined?null:Number(n(v).toFixed(d));
-
-function SimpleTable({rows,columns,empty}){
- if(!rows.length)return <div className="empty"><BarChart3 size={34}/><h3>{empty}</h3><p>Загрузите данные за выбранный период.</p></div>;
- return <ScrollTable label="Начисления Ozon по типам операций"><table><thead><tr>{columns.map(c=><th key={c[0]}>{c[1]}</th>)}</tr></thead><tbody>{rows.map((r,i)=><tr key={r.sku||i}>{columns.map(c=><td key={c[0]}>{c[2]?c[2](r[c[0]],r):String(r[c[0]]??'—')}</td>)}</tr>)}</tbody></table></ScrollTable>
-}
 
 function localRead(key,fallback){
  try{const value=localStorage.getItem(key);return value?JSON.parse(value):fallback}catch{return fallback}
@@ -372,6 +368,6 @@ export default function Digitization({state,digi,act,autoLoadComparisons=false})
     <label className="field">Операционные расходы, ₽<input type="number" min="0" step="0.01" value={settings.operationalExpenses} onChange={e=>saveSetting('operationalExpenses',e.target.value)}/></label>
     <label className="field">Официальные опер. доходы, ₽<input type="number" min="0" step="0.01" value={settings.operationalIncome} onChange={e=>saveSetting('operationalIncome',e.target.value)}/></label>
    </div>
-  </DigitizationSection>} operations={<DigitizationSection title="Начисления Ozon по типам операций" last><SimpleTable rows={operations} empty="Нет начислений" columns={[["name","Официальное название операции"],["count","Строк"],["amount","Сумма итого",money]]}/></DigitizationSection>}/>
+  </DigitizationSection>} operations={<DigitizationOperations title="Начисления Ozon по типам операций" rows={operations}/>}/>
  </ComparisonVisibilityContext.Provider>
 }

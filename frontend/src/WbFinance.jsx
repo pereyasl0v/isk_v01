@@ -1,3 +1,5 @@
+import DigitizationOperations from './DigitizationOperations';
+import {wbFinanceOperations} from './wb-finance-operations.mjs';
 import {useEffect,useState} from 'react';
 import {Boxes,Calculator,ReceiptText,Truck} from 'lucide-react';
 import {DigitizationLayout,DigitizationSection,Metric} from './DigitizationLayout';
@@ -54,12 +56,6 @@ export default function WbFinance({data:snapshot,accountId,api,Table}){
    onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();inputs.save(kind,key,event.currentTarget.validity.badInput)}}}/>;
  }
  const editingDay=expenseDay||day||dates.at(-1)||'';
- const history=expenseDates.map(date=>{
-  const row=snapshot.days?.[date];
-  const data=row?.totals;
-  return {date,published:Boolean(row?.reports?.length),delivery:data?.delivery,storage:data?.storage,
-   processing:data?.processing,other:data?Math.round((data.for_pay-data.payable-data.delivery-data.storage-data.processing)*100)/100:null,own:inputs.loaded?Number(expenseMap[date]||0):null};
- });
  return <DigitizationLayout header={<>
   <label className="field digitization-day-filter">Показать прибыль<select value={day} onChange={event=>setDay(event.target.value)}>
    <option value="">За весь период</option>
@@ -92,19 +88,5 @@ export default function WbFinance({data:snapshot,accountId,api,Table}){
   <p className="muted mt-2">Расходы вне WB за выбранный период: {inputs.loaded?money(expenses):'—'}. Суммы сохраняются по датам и кабинетам.</p>
   <p className="muted mt-2">Оценка УСН по реализации WB до удержаний, без учёта страховых взносов.</p>
  </DigitizationSection>}
- operations={<>
-  <DigitizationSection title="История расходов по дням">
-   <Table rows={history} label="История расходов по дням" columns={[
-    ['date','Дата',dateLabel],['published','Отчёт WB',v=>v?'Опубликован':'Нет отчёта'],
-    ['delivery','Логистика',money],['storage','Хранение',money],['processing','Обработка',money],['other','Прочие удержания / корректировки',money],['own','Расходы вне WB',money],
-   ]}/>
-  </DigitizationSection>
-  <DigitizationSection title="Ежедневные отчёты WB" last>
-   <Table rows={reports} label="Отчёты реализации WB" columns={[
-    ['id','Номер'],['start','Начало',dateLabel],['end','Окончание',dateLabel],
-    ['type','Тип',v=>({1:'Основной',2:'По выкупам'}[v]||(v??''))],
-    ['for_pay','За товар',money],['delivery','Доставка',money],['storage','Хранение',money],['processing','Обработка',money],['payable','К оплате',money],
-   ]}/>
-  </DigitizationSection>
- </>}/>;
+ operations={<DigitizationOperations title="Начисления WB по типам операций" rows={wbFinanceOperations(reports)} nameLabel="Тип операции" countLabel="Отчётов"/>}/>;
 }
