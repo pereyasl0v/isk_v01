@@ -95,7 +95,7 @@ function Breakdown({ product, route, showProductTotals }) {
         </dl>
         {expenses.map(([label, value]) => <div className="mc-breakdown-row" key={label}><span>{label}</span><b>{money(value)}</b></div>)}
         <div className="mc-breakdown-row"><span>Доставка до Санкт-Петербурга</span><b>{money(cost.spbDeliveryRub)}</b></div>
-        {route === "route2" && <div className="mc-breakdown-row"><span>Доля веса партии</span><b>{percent(cost.allocationShare * 100)}</b></div>}
+        {route === "route2" && <div className="mc-breakdown-row"><span>Доля доставки до Южных ворот</span><b>{percent(cost.allocationShare * 100)}</b></div>}
         {showProductTotals && <div className="mc-breakdown-total"><span>Итого за партию</span><b>{money(cost.totalRub)}</b></div>}
       </div>
     </div>
@@ -541,7 +541,7 @@ export default function MarketCalculator({ shipment } = {}) {
             </select>
           </label>
           {draft.route1.transportMode === "fixed"
-            ? <NumberField label="Доставка до Ростова с упаковкой" value={draft.route1.fixedTransportRub ?? 0} onChange={value => updateRoute("route1", "fixedTransportRub", value)} unit="₽" help="Общая сумма за всю партию. Распределяется по весу товаров." />
+            ? <NumberField label="Доставка до Ростова с упаковкой" value={draft.route1.fixedTransportRub ?? 0} onChange={value => updateRoute("route1", "fixedTransportRub", value)} unit="₽" help="Общая сумма за всю партию. Распределяется по количеству товаров." />
             : <>
           <NumberField label="Стоимость перевозки контейнера" value={draft.route1.containerCostUsd} onChange={value => updateRoute("route1", "containerCostUsd", value)} unit="$" />
           <NumberField label="Полезный объём контейнера" value={draft.route1.containerVolumeM3} onChange={value => updateRoute("route1", "containerVolumeM3", value)} unit="м³" />
@@ -555,7 +555,7 @@ export default function MarketCalculator({ shipment } = {}) {
         <fieldset className="mc-input-section mc-onward-delivery">
           <legend>Доставка до Санкт-Петербурга</legend>
           <div className="mc-section-fields">
-            <NumberField label="Ростов → Санкт-Петербург" value={draft.route1.spbDeliveryRub ?? 0} onChange={value => updateRoute("route1", "spbDeliveryRub", value)} unit="₽" help="За всю партию. Включается в себестоимость пропорционально весу товаров." />
+            <NumberField label="Ростов → Санкт-Петербург" value={draft.route1.spbDeliveryRub ?? 0} onChange={value => updateRoute("route1", "spbDeliveryRub", value)} unit="₽" help="За всю партию. Включается в себестоимость пропорционально количеству товаров." />
           </div>
         </fieldset>
       </section>}
@@ -574,7 +574,7 @@ export default function MarketCalculator({ shipment } = {}) {
             </select>
           </label>
           {draft.route2.transportMode === "fixed"
-            ? <NumberField label="Доставка до Южных ворот с упаковкой" value={draft.route2.fixedTransportRub ?? 0} onChange={value => updateRoute("route2", "fixedTransportRub", value)} unit="₽" help="Общая сумма за всю партию. Распределяется по весу товаров." />
+            ? <NumberField label="Доставка до Южных ворот с упаковкой" value={draft.route2.fixedTransportRub ?? 0} onChange={value => updateRoute("route2", "fixedTransportRub", value)} unit="₽" help="Общая сумма за всю партию. Распределяется по количеству товаров." />
             : <>
           <NumberField label="Курс юаня для оплаты доставки" value={draft.route2.freightYuanToRubRate} onChange={value => updateRoute("route2", "freightYuanToRubRate", value)} unit="₽ за ¥" />
           <NumberField label="Курс доллара в юани" value={draft.route2.usdToYuanRate} onChange={value => updateRoute("route2", "usdToYuanRate", value)} unit="¥ за $" />
@@ -586,7 +586,7 @@ export default function MarketCalculator({ shipment } = {}) {
         <fieldset className="mc-input-section mc-onward-delivery">
           <legend>Доставка до Санкт-Петербурга</legend>
           <div className="mc-section-fields">
-            <NumberField label="Южные ворота → Санкт-Петербург" value={draft.route2.spbDeliveryRub ?? 0} onChange={value => updateRoute("route2", "spbDeliveryRub", value)} unit="₽" help="За всю партию. Включается в себестоимость пропорционально весу товаров." />
+            <NumberField label="Южные ворота → Санкт-Петербург" value={draft.route2.spbDeliveryRub ?? 0} onChange={value => updateRoute("route2", "spbDeliveryRub", value)} unit="₽" help="За всю партию. Включается в себестоимость пропорционально количеству товаров." />
           </div>
         </fieldset>
       </section>}

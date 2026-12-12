@@ -259,9 +259,7 @@ def calculate_preliminary_cost(data: dict) -> dict:
     packaging_percent = data.get("packagingWeightPercent")
     total_quantity = sum(p["quantity"] for p in products)
     warnings = []
-    delivery_shares = _shares([{**p, "grossWeightKg": 0} for p in products], "weight")
-    if any(r.get("spbDeliveryRub", 0) or r.get("transportMode") == "fixed" for key, r in (("route1", r1), ("route2", r2)) if selected_route is None or selected_route == key) and any(not p["netWeightKg"] for p in products):
-        warnings.append("Для распределения доставки укажите вес всех товаров. Если общий вес равен нулю, сумма распределяется по количеству.")
+    delivery_shares = _shares(products, "quantity")
 
     def calculate_rostov():
         usd_rate = r1.get("usdToRubRate", DEFAULT_ROSTOV_USD_RATE)
@@ -328,6 +326,7 @@ def calculate_preliminary_cost(data: dict) -> dict:
         return route1_rows, route1_summary
 
     def calculate_south_gates():
+        fixed_transport = r2.get("transportMode") == "fixed"
         net_weights = [p["netWeightKg"] for p in products]
         total_net_weight = sum(net_weights)
         if data.get("grossWeightMode") == "kg":
@@ -342,7 +341,8 @@ def calculate_preliminary_cost(data: dict) -> dict:
         packaging_weight = max(0.0, gross_weight - total_net_weight)
         if gross_weight <= 0:
             route2_shares = _shares(products, "quantity")
-            warnings.append("Маршрут через Южные ворота: укажи вес нетто товара и брутто всей партии для точного распределения доставки.")
+            if not fixed_transport:
+                warnings.append("Маршрут через Южные ворота: укажи вес нетто товара и брутто всей партии для точного распределения доставки.")
         else:
             route2_shares = [
                 (net + (packaging_weight * net / total_net_weight if total_net_weight > 0 else 0.0)) / gross_weight
@@ -350,7 +350,8 @@ def calculate_preliminary_cost(data: dict) -> dict:
             ]
             if total_net_weight <= 0:
                 route2_shares = _shares(products, "quantity")
-                warnings.append("Маршрут через Южные ворота: укажи вес нетто одной единицы для точного распределения доставки.")
+                if not fixed_transport:
+                    warnings.append("Маршрут через Южные ворота: укажи вес нетто одной единицы для точного распределения доставки.")
 
         transport_usd = r2["autoFreightUsdPerKg"] * gross_weight + r2["packagingPerBoxUsd"] * r2["boxCount"]
         transport_rub = r2["fixedTransportRub"] if r2.get("transportMode") == "fixed" else transport_usd * r2["usdToYuanRate"] * (common_rate if common_rate is not None else r2["freightYuanToRubRate"])
@@ -358,14 +359,15 @@ def calculate_preliminary_cost(data: dict) -> dict:
             "deliveryToSpbRub", "deliveryToHomeRub", "loadersRub", "packingRub", "otherRub"
         )) if packaging_percent is None else 0
         route2_rows = []
-        for product, net, share in zip(products, net_weights, route2_shares):
+        for product, net, share, delivery_share in zip(products, net_weights, route2_shares, delivery_shares):
             quantity = product["quantity"]
             allocated_packaging = packaging_weight * net / total_net_weight if total_net_weight > 0 else 0.0
             allocated_gross = net + allocated_packaging
             purchase_yuan = _purchase_base_yuan(product) + _china_delivery_yuan(product, "route2")
             purchase_rub = purchase_yuan * (common_rate if common_rate is not None else r2["purchaseYuanToRubRate"])
-            allocated_transport = transport_rub * share
-            spb_delivery = r2.get("spbDeliveryRub", 0) * share
+            transport_share = delivery_share if fixed_transport else share
+            allocated_transport = transport_rub * transport_share
+            spb_delivery = r2.get("spbDeliveryRub", 0) * delivery_share
             allocated_shared = route2_shared * share + spb_delivery
             total = purchase_rub + allocated_transport + allocated_shared
             route2_rows.append({
@@ -373,7 +375,7 @@ def calculate_preliminary_cost(data: dict) -> dict:
                 "netWeightKg": net,
                 "allocatedPackagingKg": allocated_packaging,
                 "allocatedGrossWeightKg": allocated_gross,
-                "allocationShare": share,
+                "allocationShare": transport_share,
                 "purchaseTotalYuan": purchase_yuan,
                 "purchaseYuanToRubRate": common_rate if common_rate is not None else r2["purchaseYuanToRubRate"],
                 "freightYuanToRubRate": common_rate if common_rate is not None else r2["freightYuanToRubRate"],
@@ -385,7 +387,7 @@ def calculate_preliminary_cost(data: dict) -> dict:
                 "totalRub": total,
                 "costPerUnit": total / quantity,
             })
-            if (r2["autoFreightUsdPerKg"] or r2["packagingPerBoxUsd"]) and gross_weight <= 0:
+            if (r2["autoFreightUsdPerKg"] or r2["packagingPerBoxUsd"]) and gross_weight <= 0 and not fixed_transport:
                 warnings.append(f"«{product['name']}»: недостаточно данных о весе для расчёта автодоставки.")
 
         route2_total = sum(row["totalRub"] for row in route2_rows)

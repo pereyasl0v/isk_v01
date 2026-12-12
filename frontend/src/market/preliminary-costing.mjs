@@ -150,10 +150,7 @@ export function calculatePreliminaryCost(draft) {
 
   const warnings = [];
   const packagingPercent = draft?.packagingWeightPercent;
-  const deliveryShares = shares(products.map(product => ({...product, grossWeightKg: 0})), "weight");
-  if ([...(selectedRoute !== "route2" ? [route1] : []), ...(selectedRoute !== "route1" ? [route2] : [])].some(route => n(route.spbDeliveryRub) || route.transportMode === "fixed") && products.some(product => !product.netWeightKg)) {
-    warnings.push("Для распределения доставки укажите вес всех товаров. Если общий вес равен нулю, сумма распределяется по количеству.");
-  }
+  const deliveryShares = shares(products, "quantity");
   const totalQuantity = products.reduce((sum, product) => sum + Math.max(1, n(product.quantity)), 0);
   const calculateRostov = () => {
     const fixedTransport = route1.transportMode === "fixed";
@@ -210,6 +207,7 @@ export function calculatePreliminaryCost(draft) {
     } };
   };
   const calculateSouthGates = () => {
+    const fixedTransport = route2.transportMode === "fixed";
     const netWeights = products.map(product => product.netWeightKg);
     const totalNetWeight = netWeights.reduce((sum, value) => sum + value, 0);
     let grossWeight = draft.grossWeightMode === "kg" ? n(draft.totalGrossWeightKg) : packagingPercent == null
@@ -223,7 +221,7 @@ export function calculatePreliminaryCost(draft) {
     let route2Shares;
     if (grossWeight <= 0 || totalNetWeight <= 0) {
       route2Shares = shares(products, "quantity");
-      warnings.push("Маршрут через Южные ворота: укажите вес нетто товаров для расчёта доставки.");
+      if (!fixedTransport) warnings.push("Маршрут через Южные ворота: укажите вес нетто товаров для расчёта доставки.");
     } else {
       route2Shares = netWeights.map(net =>
         (net + packagingWeight * net / totalNetWeight) / grossWeight
@@ -245,8 +243,9 @@ export function calculatePreliminaryCost(draft) {
       const deliveryToGuangzhouYuan = chinaDeliveryYuan(product, "route2");
       const purchaseTotalYuan = purchaseBaseYuan(product) + deliveryToGuangzhouYuan;
       const purchaseRub = purchaseTotalYuan * n(commonRate ?? route2.purchaseYuanToRubRate);
-      const allocatedTransportRub = transportRub * route2Shares[index];
-      const spbDeliveryRub = n(route2.spbDeliveryRub) * route2Shares[index];
+      const transportShare = fixedTransport ? deliveryShares[index] : route2Shares[index];
+      const allocatedTransportRub = transportRub * transportShare;
+      const spbDeliveryRub = n(route2.spbDeliveryRub) * deliveryShares[index];
       const sharedExpensesRub = route2Shared * route2Shares[index] + spbDeliveryRub;
       const totalRub = purchaseRub + allocatedTransportRub + sharedExpensesRub;
       return {
@@ -254,7 +253,7 @@ export function calculatePreliminaryCost(draft) {
         netWeightKg,
         allocatedPackagingKg,
         allocatedGrossWeightKg,
-        allocationShare: route2Shares[index],
+        allocationShare: transportShare,
         deliveryToGuangzhouYuan,
         purchaseTotalYuan,
         purchaseYuanToRubRate: n(commonRate ?? route2.purchaseYuanToRubRate),

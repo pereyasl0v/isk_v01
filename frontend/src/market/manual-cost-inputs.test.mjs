@@ -63,7 +63,7 @@ test('Chinese delivery is counted once according to the inclusion flag on both r
 });
 
 for (const route of ['route1','route2']) {
- test(route+': fixed delivery and onward delivery conserve the quoted amounts by weight',()=>{
+ test(route+': fixed delivery and onward delivery conserve the quoted amounts by quantity',()=>{
   const draft=createDraft();draft.selectedRoute=route;
   draft.products=[{...createProduct(),name:'Лёгкий',quantity:10,unitNetWeightG:100},
    {...createProduct(),name:'Тяжёлый',quantity:20,unitNetWeightG:200}];
@@ -74,16 +74,17 @@ for (const route of ['route1','route2']) {
   assert.equal(result.summary[route].transportRub,5000);
   assert.equal(result.summary[route].spbDeliveryRub,1500);
   assert.equal(result.summary[route].totalRub,6500);
-  assert.deepEqual(costs.map(p=>p.spbDeliveryRub),[300,1200]);
-  assert.deepEqual(costs.map(p=>route==='route1'?p.freightToRostovRub:p.transportRub),[1000,4000]);
-  assert.deepEqual(costs.map(p=>p.costPerUnit),[130,260]);
+  assert.deepEqual(costs.map(p=>p.spbDeliveryRub),[500,1000]);
+  costs.forEach((p,i)=>assert.ok(Math.abs((route==='route1'?p.freightToRostovRub:p.transportRub)-5000*(i+1)/3)<1e-8));
+  costs.forEach(p=>assert.ok(Math.abs(p.costPerUnit-6500/30)<1e-8));
   // Inactive rates and packaging charges cannot change a fixed quote.
   Object.assign(draft[route],{usdToRubRate:999,containerCostUsd:999999,autoFreightUsdPerKg:999,boxCount:99,packagingPerBoxUsd:999,usdToYuanRate:999,freightYuanToRubRate:999});
   assert.equal(calculatePreliminaryCost(draft).summary[route].totalRub,6500);
   draft.products.forEach(p=>p.unitNetWeightG=0);
   const noWeight=calculatePreliminaryCost(draft);
   assert.ok(Math.abs(noWeight.summary[route].totalRub-6500)<1e-8);
-  assert.ok(noWeight.warnings.some(w=>w.includes('по количеству')));
+  assert.ok(noWeight.warnings.every(w=>!w.includes('вес нетто')));
+  noWeight.products.forEach(p=>assert.ok(Math.abs(p[route].costPerUnit-6500/30)<1e-8));
  });
  test(route+': onward rouble delivery is added once after taxes in both transport modes',()=>{
   const {draft}=workbookDraft();draft.selectedRoute=route;

@@ -27,8 +27,9 @@ class FixedDeliveryTests(unittest.TestCase):
                 self.assertEqual(result['summary'][route]['transportRub'], 5000)
                 self.assertEqual(result['summary'][route]['totalRub'], 6500)
                 rows = [p[route] for p in result['products']]
-                self.assertEqual([p['spbDeliveryRub'] for p in rows], [300, 1200])
-                self.assertEqual([p['costPerUnit'] for p in rows], [130, 260])
+                self.assertEqual([p['spbDeliveryRub'] for p in rows], [500, 1000])
+                for row in rows:
+                    self.assertAlmostEqual(row['costPerUnit'], 6500 / 30)
                 store = Store(Path(folder) / 'costs.sqlite3')
                 user = store.create_user('test', secrets.token_hex(32), 'user')
                 record = store.save_preliminary_cost(user['id'], None, 'Расчёт', clean)
@@ -61,6 +62,7 @@ class FixedDeliveryTests(unittest.TestCase):
                         self.assertAlmostEqual(js['summary'][route][key], py['summary'][route][key])
                     for a, b in zip(js['products'], py['products']):
                         self.assertAlmostEqual(a[route]['costPerUnit'], b[route]['costPerUnit'])
+                    self.assertEqual([p[route]['spbDeliveryRub'] for p in py['products']], [500, 1000])
 
     def test_validation_rejects_bad_modes_and_negative_amounts(self):
         for field, value in (('transportMode', 'bad'), ('fixedTransportRub', -1), ('spbDeliveryRub', -1)):
