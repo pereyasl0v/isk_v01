@@ -140,3 +140,18 @@ class CreatedOrderSnapshotTests(unittest.TestCase):
         self.assertEqual(result['by_item'],[{'nmId':'20','date':'2026-12-08','orders':1,'sales':0,'returns':0}])
         self.assertIsNone(all_created_orders(None))
         self.assertEqual(all_created_orders({'days':[]}),{'days':[]})
+
+class SharedPlanningHistoryTests(unittest.TestCase):
+    def test_yesterday_stock_still_produces_a_plan_for_history_including_today(self):
+        activity={'start':'2026-12-01','end':'2026-12-12','demand':[{'nmId':'10','model':'FBW','orders':12}]}
+        stocks={'at':'2026-12-11T15:00:00+00:00','rows':[{'nmId':'10','model':'FBW','quantity':24}]}
+        result=forecast(stocks,activity)
+        self.assertEqual(len(result),1)
+        self.assertEqual(result[0]['days_left'],24)
+
+    def test_narrow_requests_keep_the_shared_cached_window_within_90_days(self):
+        from backend.wb_analytics import retained_activity_period
+        with patch('backend.wb_analytics.today',return_value=date(2026,12,12)):
+            self.assertEqual(retained_activity_period({'start':'2026-11-01','end':'2026-12-12'},date(2026,12,1),date(2026,12,7)),
+                             (date(2026,11,1),date(2026,12,12)))
+            self.assertEqual(retained_activity_period({'start':'2026-01-01','end':'2026-12-12'},date(2026,12,1),date(2026,12,7))[0],date(2026,9,14))

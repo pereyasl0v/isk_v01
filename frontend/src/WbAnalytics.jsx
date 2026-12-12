@@ -219,7 +219,7 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
   <WbStocks stocks={data?.stocks} articles={data?.activity?.articles||{}}
    refresh={()=>sync('stocks')} busy={lock}/>
  </>;
- if(section==='forecast')return <WbSupplyPlan data={data} period={period} setPeriod={setPeriod}
+ if(section==='forecast')return <WbSupplyPlan data={data}
   busy={lock} error={error||data?.job?.error} refresh={sync}/>;
  return <>
   <OverviewHeader/>

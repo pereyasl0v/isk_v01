@@ -1,7 +1,9 @@
-import DateRangeFields from './DateRangeFields';
+import DigitizationPeriodPicker from './DigitizationPeriodPicker';
+import {wbPlanningCoverage,wbPlanningDefaultPeriod,wbPlanningForecast,wbPlanningMissingDays,wbPlanningSyncPeriod} from './wb-planning-data.mjs';
+import './wbPlanning.css';
 import {ForecastBreakdown, ForecastControls} from './ForecastLayout';
-import {useState} from 'react';
-import {RefreshCw} from 'lucide-react';
+import {useCallback,useEffect,useRef,useState} from 'react';
+import {Database,RefreshCw} from 'lucide-react';
 import ForecastProductCard from './ForecastProductCard';
 import {wbSupplyPlan} from './wb-supply-plan.mjs';
 
@@ -9,14 +11,27 @@ const number = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format;
 const rateNumber = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3}).format;
 const models = {FBW:'Склады WB · FBW',FBS:'Склады продавца · FBS'};
 
-export default function WbSupplyPlan({data, period, setPeriod, busy, error, refresh}) {
+export default function WbSupplyPlan({data, busy, error, refresh}) {
  const [horizon,setHorizon] = useState(30);
  const [lead,setLead] = useState('14');
  const [mode,setMode] = useState('all');
  const [query,setQuery] = useState('');
  const [only,setOnly] = useState(false);
- const {activity, stocks, forecast=[]} = data || {};
- const observedDays = activity ? (Date.parse(activity.end)-Date.parse(activity.start))/86400000+1 : 0;
+ const {activity,stocks}=data||{};
+ const [period,setPeriod]=useState(()=>wbPlanningDefaultPeriod(activity));
+ const periodChosen=useRef(Boolean(activity));
+ useEffect(()=>{
+  if(!periodChosen.current&&activity){setPeriod(wbPlanningDefaultPeriod(activity));periodChosen.current=true}
+ },[activity]);
+ const choosePeriod=range=>{periodChosen.current=true;setPeriod(range)};
+ const coverage=wbPlanningCoverage(activity,period);
+ const forecast=wbPlanningForecast(stocks,activity,period);
+ const observedDays=coverage.days;
+ const missingDays=useCallback(range=>Promise.resolve(wbPlanningMissingDays(activity,range)),[activity]);
+ const needsHistory=!coverage.complete;
+ const update=()=>needsHistory
+  ?refresh('account',wbPlanningSyncPeriod(activity,period),true)
+  :refresh('stocks');
  const leadDays = Number(lead);
  const validLead = lead!==''&&Number.isInteger(leadDays)&&leadDays>=0&&leadDays<=365;
  const text = query.trim().toLocaleLowerCase('ru-RU');
@@ -44,36 +59,37 @@ export default function WbSupplyPlan({data, period, setPeriod, busy, error, refr
  }).filter(group=>!only||group.total>0)
   .sort((a,b)=>Number(b.urgent)-Number(a.urgent)||(b.total??-1)-(a.total??-1)||
     (a.name||a.article).localeCompare(b.name||b.article,'ru'));
- const validPeriod = period.from && period.to && period.from<=period.to;
+
 
  return <section className="panel replenishment-panel" aria-busy={busy}>
   <ForecastControls title="Планирование поставок" busyText={busy&&'Обновляем данные WB…'}
    horizon={horizon} setHorizon={setHorizon} horizonLabel="Запас после поставки"
    mode={mode} setMode={setMode} modes={[['all','Все модели'],['FBW','Склады WB'],['FBS','Склады продавца']]}
    modeLabel="Модель продаж" query={query} setQuery={setQuery}/>
-  <div className="forecast-planning">
-   <div className="forecast-planning-inputs">
-    <label className="forecast-target-date"><span>Срок поставки, дней</span><input type="number" min="0" max="365" step="1"
-     value={lead} onChange={event=>setLead(event.target.value)}/></label>
-    <label className="check"><input type="checkbox" checked={only}
-     onChange={event=>setOnly(event.target.checked)}/> Только к пополнению</label>
+  <div className="wb-planning-settings">
+   <div><label className="field"><span>Срок поставки, дней</span><input type="number" min="0" max="365" step="1"
+    value={lead} onChange={event=>setLead(event.target.value)}/></label>
+    <label className="check"><input type="checkbox" checked={only} onChange={event=>setOnly(event.target.checked)}/>Только к пополнению</label>
    </div>
-   <div className="date-range-actions">
-    <DateRangeFields period={period} setPeriod={setPeriod} fromLabel="Заказы с" toLabel="Заказы по"/>
-    <div className="marketplace-actions">
-     <button type="button" disabled={busy||!validPeriod} onClick={()=>refresh('activity')}>Обновить заказы <RefreshCw size={15}/></button>
-     <button type="button" disabled={busy} onClick={()=>refresh('stocks')}>Обновить остатки <RefreshCw size={15}/></button>
+   <div className="wb-planning-period"><div className="field"><span>Период заказов</span></div>
+    <DigitizationPeriodPicker period={period} onChange={choosePeriod} includeToday loadMissingDays={missingDays} coverageVersion={activity?.at}/>
+    <div className="wb-planning-data-status">
+     <span className={needsHistory?'missing':''}><Database size={15}/>{coverage.complete?'История загружена · '+observedDays+' дн.':coverage.valid?(coverage.missing.length?'Загружено '+(observedDays-coverage.missing.length)+' из '+observedDays+' дн.':'Нужна детализация заказов по дням'):'Выберите период до 90 дней'}</span>
+     <button type="button" className="primary" disabled={busy||!coverage.valid||(!data&&!error)} onClick={update}>
+      <RefreshCw size={15}/>{needsHistory?(activity?'Догрузить данные':'Загрузить данные'):'Обновить остатки'}
+     </button>
     </div>
    </div>
   </div>
-  <p className="muted mb-3">
-   {activity&&`Заказы без отмен за ${activity.start} — ${activity.end}. `}
-   {stocks?.at&&`Остатки на ${new Date(stocks.at).toLocaleString('ru-RU')}. `}
-   Расчёт ведётся отдельно для FBW и FBS по среднему числу заказов за календарный день.
-  </p>
+  <div className="wb-planning-source"><Database size={15}/><p>
+   {coverage.complete?`Заказы без отмен за ${period.from.split('-').reverse().join('.')} — ${period.to.split('-').reverse().join('.')} взяты из сохранённой истории «Обзора». `:'Для расчёта нужны все дни выбранного периода. '}
+   {stocks?.at&&`Остатки на ${new Date(stocks.at).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})}. `}
+   Расчёт отдельно для FBW и FBS по среднему числу заказов за календарный день.
+  </p></div>
+  {!coverage.valid&&<p className="forecast-warning" role="alert">Выберите период в пределах последних 90 дней с окончанием не позже сегодня.</p>}
   {!validLead&&<p className="forecast-warning">Укажите срок поставки от 0 до 365 дней.</p>}
   {error&&<p className="forecast-warning" role="alert">{error}</p>}
-  {!forecast.length&&<div className="empty"><h3>Нужны остатки и история заказов</h3><p>Обновите оба источника. Снимок остатков должен быть не старше конца истории заказов.</p></div>}
+  {!forecast.length&&<div className="empty"><h3>{!data?'Читаем сохранённые данные…':needsHistory?'Недостаточно истории за выбранный период':!stocks?'Остатки пока не загружены':'Нет товаров для расчёта'}</h3><p>{needsHistory?'Уже загруженные в «Обзоре» дни используются автоматически. Для недостающих нажмите «'+(activity?'Догрузить данные':'Загрузить данные')+'».':!stocks?'История уже есть. Нажмите «Обновить остатки».':'Проверьте наличие товаров в отчёте WB.'}</p></div>}
   {forecast.length>0&&cards.length===0&&<div className="empty"><h3>Товары не найдены</h3><p>Проверьте поиск и фильтры.</p></div>}
   {cards.map(group=><ForecastProductCard key={group.article} name={group.name} article={group.article} metrics={<>
    <div className="forecast-product-total">

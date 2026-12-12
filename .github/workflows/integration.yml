@@ -47,6 +47,8 @@ jobs:
         working-directory: frontend
       - run: node --test src/history-card.test.mjs
         working-directory: frontend
+      - run: node --test src/wb-supply-plan.test.mjs
+        working-directory: frontend
       - run: node --test src/inventory-capitalization.test.mjs
         working-directory: frontend
       - run: npm run build

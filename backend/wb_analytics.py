@@ -407,6 +407,17 @@ def merge_activity_history(previous, recent, start, end):
             'history_sales': list(sales.values())}
 
 
+def retained_activity_period(previous, start, end):
+    """All WB views share one durable window; a narrow refresh must not trim it."""
+    previous=previous or {}
+    try:
+        start=min(start,date.fromisoformat(previous['start']))
+        end=max(end,date.fromisoformat(previous['end']))
+    except (KeyError,ValueError,TypeError):
+        pass
+    return max(start,today()-timedelta(days=89)),min(end,today())
+
+
 def refresh_activity(api, previous, start, end, incremental):
     recent_start = max(start, today() - timedelta(days=1))
     historical_days = {
@@ -469,9 +480,10 @@ class SyncJobs:
                                                for row in payload['rows'] if row['nmId'] in known}
                     elif section == 'activity':
                         previous = store.latest(f'wb:{account_id}', 'wb_activity')
-                        payload = refresh_activity(api, previous, start, end, incremental)
-                        payload.update(start=str(start), end=str(end))
-                        payload = recount_demand(all_created_orders(payload), start, end)
+                        first,last=retained_activity_period(previous,start,end)
+                        payload = refresh_activity(api, previous, first, last, incremental)
+                        payload.update(start=str(first), end=str(last))
+                        payload = recount_demand(all_created_orders(payload), first, last)
                     elif section == 'finance':
                         from .wb_finance import sync_finance
                         sync_finance(store, account_id, api, start, end, targets=finance_days)
@@ -503,8 +515,6 @@ jobs = SyncJobs()
 
 def forecast(stocks, activity):
     if not stocks or not activity:
-        return []
-    if stocks['at'][:10] < activity['end']:
         return []
     days = (date.fromisoformat(activity['end']) - date.fromisoformat(activity['start'])).days + 1
     balance = defaultdict(int)

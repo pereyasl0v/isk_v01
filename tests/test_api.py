@@ -143,6 +143,31 @@ class AuthApiTests(unittest.TestCase):
         self.assertEqual(result['by_item'][0]['orders'],2)
         self.assertEqual(result['demand'][0]['orders'],1)
 
+    def test_wb_shared_cache_is_read_without_requests_and_not_trimmed_by_narrow_sync(self):
+        from datetime import timedelta
+        account_id=self.connect_wb()['account_id']
+        today=main.wb_analytics.today()
+        first=today-timedelta(days=30)
+        days=[{'date':str(first+timedelta(days=i)),'orders':0,'sales':0,'returns':0} for i in range(31)]
+        older={'id':'older','sku':'10','date':str(first)+'T12:00:00','model':'FBW','cancelled':False}
+        base={'start':str(first),'end':str(today),'days':days,'by_item':[],'articles':{},
+              'history_orders':[older],'history_sales':[],'demand_by_day':[],'demand':[],'order_feed_version':1}
+        main.store.save('wb:'+account_id,'wb_activity',base)
+        body={'section':'activity','date_from':str(today-timedelta(days=6)),
+              'date_to':str(today-timedelta(days=1)),'refresh_if_stale':True}
+        with patch.object(main.wb_analytics.AnalyticsClient,'activity') as fetch:
+            self.assertEqual(self.client.get(f'/api/wb/accounts/{account_id}/analytics').status_code,200)
+            result=self.client.post(f'/api/wb/accounts/{account_id}/analytics/sync',headers=HEAD,json=body)
+            self.assertFalse(result.json()['started'])
+            fetch.assert_not_called()
+        with patch.object(main.wb_analytics.AnalyticsClient,'activity',return_value={**base,'history_orders':[]}) as fetch:
+            response=self.client.post(f'/api/wb/accounts/{account_id}/analytics/sync',headers=HEAD,json={**body,'refresh_if_stale':False})
+            self.assertEqual(response.status_code,200,response.text)
+            fetch.assert_called_once_with(first,today)
+        saved=main.store.latest('wb:'+account_id,'wb_activity')
+        self.assertEqual((saved['start'],saved['end']),(str(first),str(today)))
+        self.assertEqual(saved['history_orders'],[older])
+
     def test_wb_history_details_backfill_once_then_use_fresh_cache(self):
         account_id=self.connect_wb()['account_id']
         day=main.wb_analytics.today().isoformat()
