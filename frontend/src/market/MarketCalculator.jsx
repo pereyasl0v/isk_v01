@@ -533,8 +533,6 @@ export default function MarketCalculator({ shipment } = {}) {
           <p>Китай → Ростов</p>
         </div>
         <div className="mc-field-grid">
-          <NumberField label="Курс юаня" value={draft.route1.yuanToRubRate} onChange={value => updateRoute("route1", "yuanToRubRate", value)} unit="₽ за ¥" />
-          <NumberField label="Наценка к оплате товара" value={draft.route1.purchaseMarkupPercent} onChange={value => updateRoute("route1", "purchaseMarkupPercent", value)} unit="%" step="0.1" />
           <label className="mc-field"><span>Стоимость доставки до Ростова</span>
             <select value={draft.route1.transportMode ?? "rates"} onChange={event => updateRoute("route1", "transportMode", event.target.value)}>
               <option value="rates">По тарифам</option><option value="fixed">Фиксированная сумма, ₽</option>
@@ -543,14 +541,16 @@ export default function MarketCalculator({ shipment } = {}) {
           {draft.route1.transportMode === "fixed"
             ? <NumberField label="Доставка до Ростова с упаковкой" value={draft.route1.fixedTransportRub ?? 0} onChange={value => updateRoute("route1", "fixedTransportRub", value)} unit="₽" help="Общая сумма за всю партию. Распределяется по количеству товаров." />
             : <>
+          <NumberField label="Курс юаня" value={draft.route1.yuanToRubRate} onChange={value => updateRoute("route1", "yuanToRubRate", value)} unit="₽ за ¥" />
+          <NumberField label="Наценка к оплате товара" value={draft.route1.purchaseMarkupPercent} onChange={value => updateRoute("route1", "purchaseMarkupPercent", value)} unit="%" step="0.1" />
           <NumberField label="Стоимость перевозки контейнера" value={draft.route1.containerCostUsd} onChange={value => updateRoute("route1", "containerCostUsd", value)} unit="$" />
           <NumberField label="Полезный объём контейнера" value={draft.route1.containerVolumeM3} onChange={value => updateRoute("route1", "containerVolumeM3", value)} unit="м³" />
           <NumberField label="Курс доллара для Ростова" value={draft.route1.usdToRubRate ?? DEFAULT_ROSTOV_USD_RATE} onChange={value => updateRoute("route1", "usdToRubRate", value)} unit="₽ за $" />
           <BatchOutput label="Доставка до Ростова, ₽/м³" value={validContainerVolume ? money(rostovFreightRateRubPerM3(draft.route1)) : "—"} />
-          </>}
           <NumberField label="Доля доставки под пошлину" value={draft.route1.dutyableFreightPercent} onChange={value => updateRoute("route1", "dutyableFreightPercent", value)} unit="%" step="0.1" />
           <NumberField label="НДС" value={draft.route1.vatPercent} onChange={value => updateRoute("route1", "vatPercent", value)} unit="%" step="0.1" />
           <NumberField label="Мой налог" value={draft.route1.ownTaxPercent} onChange={value => updateRoute("route1", "ownTaxPercent", value)} unit="%" step="0.1" help="По формуле из файла «2»" />
+          </>}
         </div>
         <fieldset className="mc-input-section mc-onward-delivery">
           <legend>Доставка до Санкт-Петербурга</legend>
