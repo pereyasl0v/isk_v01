@@ -20,7 +20,7 @@ import Replenishment from './Replenishment';
 import MarketPage from './market';
 import PurchaseShipments from './market/PurchaseShipments';
 import DigitizationCached from './DigitizationCached';
-import ProductDetails from './ProductDetails';
+import ProductCatalogView from './ProductCatalogView';
 import BarcodeGenerator from './BarcodeGenerator';
 import OverviewHeader from './OverviewHeader';
 import WbAnalytics from './WbAnalytics';
@@ -70,7 +70,7 @@ function Filter({value,set,placeholder='Поиск по названию, арт
 function Card({label,value,note,icon:Icon=Package,to}){
  const contents=<><div className="metric-top"><span>{label}</span><Icon size={19}/></div><strong>{num(value)}</strong><small>{note}</small></>;
  return to
-  ? <NavLink to={to} className="metric metric-link" aria-label={to==='/products'?`Открыть каталог товаров (${num(value)} карточек)`:`Открыть ${label.toLowerCase()} (${num(value)} ед.)`}>{contents}</NavLink>
+  ? <NavLink to={to} className="metric metric-link" aria-label={(to==='/products'||to==='/wb/products')?`Открыть каталог товаров (${num(value)} карточек)`:`Открыть ${label.toLowerCase()} (${num(value)} ед.)`}>{contents}</NavLink>
   : <div className="metric">{contents}</div>;
 }
 function Overview(){
@@ -283,27 +283,7 @@ function SalesHistoryChart({data,state,act,inv,period,setPeriod,chartWindow,sku,
 }
 function ProductCatalog(){
  const {inv,me}=useApp();
- const [q,setQ]=useState('');
- const [selected,setSelected]=useState(null);
- useEffect(()=>setSelected(null),[me?.active_account_id]);
- // SKU остаётся скрытым в интерфейсе, но используется как идентификатор карточки в URL Ozon.
- const rows=(inv?.products||[]).filter(p=>[p.name,p.offer_id,p.id].join(' ').toLowerCase().includes(q.toLowerCase()));
- return <><section className="panel">
-  <div className="panel-title"><h3>Каталог товаров</h3><span className="badge">{rows.length} карточек</span></div>
-  <Filter value={q} set={setQ} placeholder="Поиск по названию, артикулу или коду товара"/>
-  <Table label="Каталог товаров" rows={rows} onRowClick={setSelected} columns={[
-   ["name","Название"],
-   ["id","Артикул",(value,row)=>row.sku
-    ? <a href={`https://www.ozon.ru/product/${encodeURIComponent(String(row.sku))}/`}
-         target="_blank" rel="noopener noreferrer"
-         className="font-medium text-emerald-800 hover:underline"
-         onClick={event=>event.stopPropagation()}
-         title="Открыть карточку товара на Ozon">{value||'—'}</a>
-    : (value||'—')]
-  ]}/>
- </section>
- {selected&&<ProductDetails key={selected.id} product={selected} onClose={()=>setSelected(null)}/>}
- </>;
+ return <ProductCatalogView products={inv?.products||[]} accountId={me?.active_account_id} Table={Table} Filter={Filter}/>;
 }
 function TransitStocks(){
  const {inv}=useApp();
@@ -686,7 +666,7 @@ function AdminUsers(){
  </div>
 }
 const ozonNav=[
- ['/','Обзор',LayoutDashboard],['/digitization','Оцифровка',BarChart3],
+ ['/','Обзор',LayoutDashboard],['/products','Товары',Package],['/digitization','Оцифровка',BarChart3],
  ['/stocks','Остатки Ozon',Warehouse],['/replenishment','Прогноз пополнения',Calculator],
 ];
 const sharedNav=[
@@ -743,7 +723,7 @@ function RequireOzon({children}){
  const {me}=useApp();
  const location=useLocation();
  const wb=selectedCabinet(me)?.marketplace==='wb';
- const routes={'/':'/wb/overview','/digitization':'/wb/finance','/stocks':'/wb/stocks','/replenishment':'/wb/forecast'};
+ const routes={'/':'/wb/overview','/digitization':'/wb/finance','/stocks':'/wb/stocks','/replenishment':'/wb/forecast','/products':'/wb/products'};
  return ozonCabinetId(me)?children:<Navigate to={wb?(routes[location.pathname]||'/wb/overview'):'/connection'} replace/>;
 }
 function App(){
@@ -861,6 +841,7 @@ function App(){
  const marketplaceNav=ozonId?[['Ozon',ozonNav]]:wbId?
   [['Wildberries',[
     ['/wb/overview','Обзор',LayoutDashboard],
+    ['/wb/products','Товары',Package],
     ['/wb/finance','Оцифровка',BarChart3],
     ['/wb/stocks','Остатки',Warehouse],
     ['/wb/forecast','Прогноз пополнения',Truck],
@@ -902,9 +883,9 @@ function App(){
      )}{state?.job.error&&<Notice>{state.job.error}</Notice>}
     <Routes>
      <Route path="/connection" element={<Connection/>}/>
-     {['overview','finance','stocks','forecast'].map(section=><Route key={section} path={'/wb/'+section}
-      element={wbId?<WbAnalytics key={wbId+section} section={section} accountId={wbId} analytics={wbAnalytics} api={api} Table={Table} Card={Card} SalesChart={SalesHistoryChart}/>
-       :<Navigate to={ozonId?({overview:"/",finance:"/digitization",stocks:"/stocks",forecast:"/replenishment"}[section]):"/connection"} replace/>}/>)}
+     {['overview','products','finance','stocks','forecast'].map(section=><Route key={section} path={'/wb/'+section}
+      element={wbId?<WbAnalytics key={wbId+section} section={section} accountId={wbId} analytics={wbAnalytics} api={api} Table={Table} Card={Card} Filter={Filter} SalesChart={SalesHistoryChart}/>
+       :<Navigate to={ozonId?({overview:"/",finance:"/digitization",stocks:"/stocks",forecast:"/replenishment",products:"/products"}[section]):"/connection"} replace/>}/>)}
      <Route path="/wb/slot-alerts" element={<Navigate to={wbId?"/wb/overview":ozonId?"/":"/connection"} replace/>}/>
      <Route path="/admin/users" element={me.user.role==='admin'?<AdminUsers/>:<Navigate to="/" replace/>}/>
      <Route path="/" element={<RequireOzon><Overview key={me.active_account_id}/></RequireOzon>}/>

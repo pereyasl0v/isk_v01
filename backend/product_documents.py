@@ -1,4 +1,4 @@
-"""Account-scoped descriptions and encrypted certification files for Ozon products."""
+"""Account-scoped descriptions and encrypted certification files for marketplace products."""
 import re
 import secrets
 import uuid
@@ -35,6 +35,21 @@ def _scope(request: Request, product_id: str):
 
     if not re.fullmatch(r"\d{1,30}", product_id):
         raise HTTPException(404, "Товар не найден.")
+    auth = main.authenticated(request)
+    account_id = auth.get('active_account_id')
+    if account_id and main.store.get_wb_account(account_id, auth['user_id']):
+        main.connected_wb_account(request, account_id)
+        scope = 'wb:' + account_id
+        stocks = main.store.latest(scope, 'wb_stocks') or {}
+        activity = main.store.latest(scope, 'wb_activity') or {}
+        known = {str(card.get('id')) for card in stocks.get('catalog') or []}
+        known.update(str(row.get('nmId')) for row in stocks.get('rows') or [])
+        known.update((stocks.get('products') or {}).keys())
+        known.update((activity.get('articles') or {}).keys())
+        known.update(str(row.get('sku')) for row in activity.get('history_orders') or [])
+        if product_id not in known:
+            raise HTTPException(404, "Товар не найден в текущем кабинете.")
+        return scope
     scope = main.current(request)["client"]
     inventory = main.store.latest(scope, "inventory") or {}
     if not any(str(product.get("id")) == product_id for product in inventory.get("products", [])):

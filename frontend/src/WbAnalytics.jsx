@@ -1,3 +1,5 @@
+import ProductCatalogView from './ProductCatalogView';
+import {wbCatalogProducts} from './wb-product-catalog.mjs';
 import MarketplaceHistory from './MarketplaceHistory';
 import {wbOrderHistory,wbOrderStatusLabel,wbHistorySummary,wbOrderDate} from './wb-order-history.mjs';
 import OverviewHeader from './OverviewHeader';
@@ -45,7 +47,7 @@ function WbOverview({activity, stocks, period, days, setDays, busy, Table, Card,
    <Card label="Доступно на складах WB" value={total(r=>r.model==='FBW','quantity')} note="Единиц · FBW" icon={Boxes} to="/wb/stocks"/>
    <Card label="Доступно на складах продавца" value={total(r=>r.model==='FBS','quantity')} note="Единиц · FBS" icon={Warehouse} to="/wb/stocks"/>
    <Card label="В пути к покупателям" value={total(()=>true,'to_client')} note="Единиц" icon={Truck} to="/wb/stocks"/>
-   <Card label="Товары в отчёте об остатках" value={stocks ? new Set(stockRows.map(row=>row.nmId)).size : null} note="Артикулов WB" icon={Package} to="/wb/stocks"/>
+   <Card label="Товары" value={stocks||activity ? wbCatalogProducts({stocks,activity}).length : null} note="Карточек" icon={Package} to="/wb/products"/>
   </div>
   <SalesChart data={{delivered_available:true,delivery_label:'Продано',by_sku:itemRows.map(row=>({...point(row),sku:row.nmId}))}}
    inv={{products}} period={days} setPeriod={setDays} chartWindow={chartWindow}
@@ -105,7 +107,7 @@ function WbStocks({stocks, articles, refresh, busy}) {
    onClick={refresh} title="Обновить остатки и историю заказов">Обновить <RefreshCw size={16}/></button>}/>;
 }
 
-export default function WbAnalytics({section, accountId, api, Table, Card, SalesChart,analytics}) {
+export default function WbAnalytics({section, accountId, api, Table, Card, Filter, SalesChart,analytics}) {
  const [period, setPeriod] = useState(() => section === 'overview' ? wbOverviewPeriod(14) : initialPeriod(section));
  const [days, setDays] = useState(14);
  const {data,busy}=analytics;
@@ -213,6 +215,8 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Sales
    </div>
   </DigitizationPage>;
  }
+ if(section==='products')return <ProductCatalogView products={wbCatalogProducts(data)} marketplace="wb" accountId={accountId} Table={Table} Filter={Filter} loaded={Boolean(data)}
+  notice={data?.stocks?.catalog_error?'Показан сохранённый каталог. Не удалось обновить карточки WB: '+data.stocks.catalog_error:!data?.stocks?.catalog?'Товары из сохранённых остатков и истории. Нажмите «Обновить», чтобы загрузить каталог WB.':undefined}/>;
  if(section==='stocks')return <>
   {(error||data?.job?.error)&&<p className="notice" role="alert">{error||data.job.error}</p>}
   {lock&&<p className="notice" role="status">Обновляем остатки и историю заказов WB.</p>}

@@ -110,7 +110,14 @@ class AnalyticsClient(Wildberries):
         except WildberriesApiError:
             # Names are supplementary. A rate limit here must not discard the stocks.
             products = {}
-        return {'rows': rows, 'products': products}
+        result = {'rows': rows, 'products': products}
+        try:
+            result['catalog'] = self.product_cards()
+            result['products'].update({card['id']: card['name'] or card['offer_id'] or card['id'] for card in result['catalog']})
+        except WildberriesApiError as exc:
+            # Missing Content access must never discard stocks or a previous catalogue.
+            result['catalog_error'] = str(exc)
+        return result
 
     def stock_products(self, item_ids):
         url = 'https://seller-analytics-api.wildberries.ru/api/v2/stocks-report/products/products'
@@ -131,6 +138,35 @@ class AnalyticsClient(Wildberries):
                 if item.get('nmID') is not None and name:
                     products[str(item['nmID'])] = name
         return products
+
+    def product_cards(self):
+        """Complete WB content catalogue, including cards with no stock/orders."""
+        url = 'https://content-api.wildberries.ru/content/v2/get/cards/list'
+        cursor = {'limit': 100}
+        cards = {}
+        seen = set()
+        while True:
+            payload = self.fetch(url, 'Контент', dict, interval=1,
+                                 body={'settings': {'cursor': cursor, 'filter': {'withPhoto': -1}}})
+            if not isinstance(payload.get('cards'), list):
+                raise WildberriesApiError('WB вернул некорректный каталог товаров.')
+            for row in payload['cards']:
+                item_id = str(row.get('nmID') or '')
+                if not item_id.isdigit() or len(item_id) > 30:
+                    continue
+                cards[item_id] = {'id': item_id, 'name': str(row.get('title') or ''),
+                    'offer_id': str(row.get('vendorCode') or ''), 'imt_id': str(row.get('imtID') or ''),
+                    'brand': str(row.get('brand') or ''), 'subject': str(row.get('subjectName') or ''),
+                    'barcodes': sorted({str(code) for size in row.get('sizes') or [] for code in size.get('skus') or []})}
+            if len(payload['cards']) < 100:
+                break
+            next_cursor = payload.get('cursor') or {}
+            marker = (next_cursor.get('updatedAt'), next_cursor.get('nmID'))
+            if not all(value is not None for value in marker) or marker in seen:
+                raise WildberriesApiError('WB повторил страницу каталога товаров.')
+            seen.add(marker)
+            cursor = {'limit': 100, 'updatedAt': marker[0], 'nmID': marker[1]}
+        return list(cards.values())
 
     def order_feed(self, start, end):
         """WB's complete live feed. Period is CURRENT STATUS time, not creation.
@@ -475,9 +511,10 @@ class SyncJobs:
                     if section == 'stocks':
                         payload = api.stocks()
                         previous = store.latest(f'wb:{account_id}', 'wb_stocks') or {}
+                        if 'catalog' not in payload and 'catalog' in previous:
+                            payload['catalog'] = previous['catalog']
                         known = {**(previous.get('products') or {}), **payload['products']}
-                        payload['products'] = {row['nmId']: known[row['nmId']]
-                                               for row in payload['rows'] if row['nmId'] in known}
+                        payload['products'] = known
                     elif section == 'activity':
                         previous = store.latest(f'wb:{account_id}', 'wb_activity')
                         first,last=retained_activity_period(previous,start,end)

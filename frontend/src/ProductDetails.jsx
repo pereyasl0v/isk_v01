@@ -13,7 +13,7 @@ async function jsonResponse(response){
  return data;
 }
 
-export default function ProductDetails({product,onClose}){
+export default function ProductDetails({product,onClose,marketplace="ozon"}){
  const productId=String(product.id);
  const path='/api/products/'+encodeURIComponent(productId);
  const fileInput=useRef(null);
@@ -116,7 +116,7 @@ export default function ProductDetails({product,onClose}){
    </div>
    <div className="product-modal-meta">
     <span>Артикул: <strong>{product.offer_id||'—'}</strong></span>
-    <span>Код Ozon: <strong>{product.id}</strong></span>
+    <span>{marketplace==="wb"?"Артикул WB":"Код Ozon"}: <strong>{product.id}</strong></span>
    </div>
    {loading?<div className="product-modal-loading" role="status"><span className="modern-loader-ring" aria-hidden="true"/>Загружаем карточку товара…</div>:<>
     <div className="product-modal-section">

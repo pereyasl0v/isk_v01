@@ -76,6 +76,26 @@ class ProductDocumentsApiTests(unittest.TestCase):
             },
         )
 
+    def test_wb_catalogue_notes_and_files_are_separate_from_same_ozon_id(self):
+        from backend.security import encrypt_wb_token
+        self.client.put('/api/products/1/details', headers=ORIGIN, json={'description':'Ozon only'}).raise_for_status()
+        auth = self.client.get('/api/auth/me').json()
+        account = main.store.upsert_wb_account(auth['user']['id'], 'WB',
+            encrypt_wb_token('test-token', main.ENCRYPTION_KEY), seller_sid='wb-test-seller')
+        scope = 'wb:' + account['id']
+        main.store.save(scope, 'wb_stocks', {'catalog':[{'id':'1','name':'WB товар'},{'id':'2','name':'Без остатков'}], 'rows':[]})
+        self.client.post('/api/accounts/select', headers=ORIGIN, json={'account_id':account['id']}).raise_for_status()
+        self.assertEqual(self.client.get('/api/products/1/details').json()['description'], '')
+        self.client.put('/api/products/1/details', headers=ORIGIN, json={'description':'WB only'}).raise_for_status()
+        doc = self.upload(self.client, 'certificate.pdf', b'WB certificate').json()
+        download = '/api/products/1/documents/' + doc['id']
+        self.assertEqual(self.client.get(download).content, b'WB certificate')
+        self.assertEqual(self.client.get('/api/products/2/details').status_code, 200)
+        self.assertEqual(self.client.get('/api/products/3/details').status_code, 404)
+        self.client.post('/api/accounts/select', headers=ORIGIN, json={'account_id':self.account['account_id']}).raise_for_status()
+        self.assertEqual(self.client.get('/api/products/1/details').json()['description'], 'Ozon only')
+        self.assertEqual(self.client.get(download).status_code, 404)
+
     def test_note_and_file_survive_restart_and_are_encrypted(self):
         self.assertEqual(
             self.client.get("/api/products/1/details").json(),
