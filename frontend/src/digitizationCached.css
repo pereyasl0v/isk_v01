@@ -134,3 +134,5 @@
 .digitization-operations-table th,.digitization-operations-table td{overflow-wrap:normal;word-break:normal}
 .digitization-operations-table th:nth-child(2),.digitization-operations-table td:nth-child(2){text-align:center}
 .digitization-operations-table th:last-child,.digitization-operations-table td:last-child{text-align:right}
+
+.digitization-export{margin-top:20px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}.digitization-export h3{display:flex;align-items:center;gap:8px;margin-bottom:8px}.digitization-export .notice{flex-basis:100%}.digitization-export button{flex-shrink:0}@media(max-width:600px){.digitization-export button{width:100%;justify-content:center}}

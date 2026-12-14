@@ -1,3 +1,4 @@
+import AnalyticsExport from './AnalyticsExport';
 import DigitizationOperations from './DigitizationOperations';
 import {wbFinanceOperations} from './wb-finance-operations.mjs';
 import {useEffect,useState} from 'react';
@@ -17,7 +18,7 @@ export default function WbFinance({data:snapshot,accountId,api,Table}){
  const [day,setDay]=useState('');
  const [expenseDay,setExpenseDay]=useState('');
  useEffect(()=>{setDay('');setExpenseDay('')},[snapshot?.start,snapshot?.end]);
- if(!snapshot)return <p className="notice">Читаем ежедневные отчёты из внутренней базы…</p>;
+ if(!snapshot)return <><p className="notice">Читаем ежедневные отчёты из внутренней базы…</p><AnalyticsExport accountId={accountId}/></>;
  const dates=[];
  for(let t=Date.parse(snapshot.start);t<=Date.parse(snapshot.end);t+=86400000)dates.push(new Date(t).toISOString().slice(0,10));
  const selected=day?snapshot.days?.[day]:snapshot;
@@ -56,7 +57,7 @@ export default function WbFinance({data:snapshot,accountId,api,Table}){
    onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();inputs.save(kind,key,event.currentTarget.validity.badInput)}}}/>;
  }
  const editingDay=expenseDay||day||dates.at(-1)||'';
- return <DigitizationLayout header={<>
+ return <><DigitizationLayout header={<>
   <label className="field digitization-day-filter">Показать прибыль<select value={day} onChange={event=>setDay(event.target.value)}>
    <option value="">За весь период</option>
    {dates.map(date=><option key={date} value={date}>{dateLabel(date)}{snapshot.days?.[date]?.reports?.length?'':' · нет отчёта'}</option>)}
@@ -88,5 +89,5 @@ export default function WbFinance({data:snapshot,accountId,api,Table}){
   <p className="muted mt-2">Расходы вне WB за выбранный период: {inputs.loaded?money(expenses):'—'}. Суммы сохраняются по датам и кабинетам.</p>
   <p className="muted mt-2">Оценка УСН по реализации WB до удержаний, без учёта страховых взносов.</p>
  </DigitizationSection>}
- operations={<DigitizationOperations title="Начисления WB по типам операций" rows={wbFinanceOperations(reports)} nameLabel="Тип операции" countLabel="Отчётов"/>}/>;
+ operations={<DigitizationOperations title="Начисления WB по типам операций" rows={wbFinanceOperations(reports)} nameLabel="Тип операции" countLabel="Отчётов"/>}/><AnalyticsExport accountId={accountId} context={{date_from:snapshot.start,date_to:snapshot.end,selected_day:day||undefined}}/></>;
 }

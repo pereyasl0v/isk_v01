@@ -96,6 +96,73 @@ class ProductDocumentsApiTests(unittest.TestCase):
         self.assertEqual(self.client.get('/api/products/1/details').json()['description'], 'Ozon only')
         self.assertEqual(self.client.get(download).status_code, 404)
 
+    def test_analytics_dump_is_readable_complete_for_account_and_has_no_credentials(self):
+        import io
+        import json
+        import sqlite3
+        import zipfile
+        main.store.save(self.scope, 'history', {'postings':[{'id':'OWN_MARKER'}]})
+        main.store.cache_put(self.scope, 'ozon_api', 'finance', {'rows':[{'amount':123.45}]})
+        main.store.save_digitization_days(self.scope, [('2026-01-01', {'operations':[{'amount':10}]}),
+                                                     ('2026-12-01', {'operations':[{'amount':20}]})])
+        main.store.save_digitization_product_cost(self.account['account_id'], '100', 15)
+        main.store.save('account:someone-else', 'inventory', {'secret':'OTHER_ONLY_MARKER'})
+        owner_id = self.client.get('/api/auth/me').json()['user']['id']
+        with main.store.db() as db:
+            for i, market in enumerate(('common','ozon','wb')):
+                db.execute('INSERT INTO operating_expenses(user_id,id,payload) VALUES(?,?,?)',
+                    (owner_id, str(i), main.store._encode_payload({'marketplace':market,'amount':1})))
+        response = self.client.post('/api/accounts/'+self.account['account_id']+'/analytics-export', headers=ORIGIN,
+            json={'date_from':'2026-12-01','date_to':'2026-12-01','finance_settings':{'taxRate':6,'operationalExpenses':100}})
+        self.assertEqual(response.status_code, 200, response.text if response.status_code!=200 else '')
+        self.assertEqual(response.headers['content-type'], 'application/zip')
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            manifest = json.loads(archive.read('manifest.json'))
+            self.assertEqual(manifest['marketplace'], 'ozon')
+            self.assertEqual(manifest['tables']['digitization_days'], 2)  # all history, not just UI period
+            self.assertEqual(manifest['tables']['operating_expenses'], 2)
+            self.assertEqual(manifest['tables']['digitization_product_costs'], 1)
+            self.assertEqual(json.loads(archive.read('ui-context.json'))['finance_settings']['operationalExpenses'], 100)
+            raw = b'\n'.join(archive.read(name) for name in archive.namelist())
+            self.assertNotIn(b'OTHER_ONLY_MARKER', raw)
+            self.assertNotIn(b'test-secret-key-abcdefghijkl', raw)
+            self.assertNotIn(b'api_key_ciphertext', raw)
+            self.assertNotIn(b'password_hash', raw)
+            dump_path = Path(self.temp.name) / 'export.sqlite3'
+            dump_path.write_bytes(archive.read('database.sqlite3'))
+            with sqlite3.connect(dump_path) as db:
+                payload = json.loads(db.execute("SELECT payload FROM snapshots WHERE kind='history'").fetchone()[0])
+                self.assertEqual(payload['postings'][0]['id'], 'OWN_MARKER')
+                self.assertEqual(db.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
+                tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                self.assertTrue(tables.isdisjoint({'users','auth_sessions','ozon_accounts','wb_accounts'}))
+
+    def test_wb_dump_has_its_finance_inputs_and_rejects_foreign_or_anonymous_access(self):
+        import io
+        import json
+        import zipfile
+        from backend.security import encrypt_wb_token
+        auth = self.client.get('/api/auth/me').json()
+        account = main.store.upsert_wb_account(auth['user']['id'], 'WB',
+            encrypt_wb_token('test-token', main.ENCRYPTION_KEY), seller_sid='wb-test-seller')
+        main.store.save('wb:'+account['id'], 'wb_stocks', {'catalog':[{'id':'99','name':'WB_ONLY'}]})
+        main.store.save_wb_finance_input(account['id'], 'cost:99|0|123', 15)
+        response = self.client.post('/api/accounts/'+account['id']+'/analytics-export', headers=ORIGIN, json={})
+        self.assertEqual(response.status_code, 200)
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            self.assertEqual(json.loads(archive.read('manifest.json'))['tables']['wb_finance_inputs'], 1)
+            self.assertIn(b'WB_ONLY', archive.read('snapshots.jsonl'))
+            self.assertNotIn('digitization_product_costs.jsonl', archive.namelist())
+        seller = main.store.create_user('export-other', hash_password(SELLER_PASS), role='user')
+        foreign = main.store.upsert_wb_account(seller['id'], 'FOREIGN',
+            encrypt_wb_token('foreign-token', main.ENCRYPTION_KEY), seller_sid='foreign-seller')
+        self.assertEqual(self.client.post('/api/accounts/'+foreign['id']+'/analytics-export', headers=ORIGIN,json={}).status_code,404)
+        anonymous = TestClient(main.app)
+        try:
+            self.assertEqual(anonymous.post('/api/accounts/'+account['id']+'/analytics-export',headers=ORIGIN,json={}).status_code,401)
+        finally:
+            anonymous.close()
+
     def test_note_and_file_survive_restart_and_are_encrypted(self):
         self.assertEqual(
             self.client.get("/api/products/1/details").json(),

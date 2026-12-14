@@ -1,3 +1,4 @@
+import AnalyticsExport from "./AnalyticsExport";
 import DigitizationPeriodPicker from './DigitizationPeriodPicker';
 import {DigitizationPage, DigitizationPeriodCard} from './DigitizationLayout';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
@@ -158,5 +159,9 @@ export default function DigitizationCached({state,digi,act}){
   </section>}
 
   {!invalid&&cacheState.hit&&<div className="digitization-content"><Digitization state={state} digi={active} act={act} autoLoadComparisons={cacheState.daily}/></div>}
+  <AnalyticsExport accountId={state?.account_id} getContext={()=>{
+   let settings={};try{settings=JSON.parse(localStorage.getItem('isk-digitization-settings-'+state.client_id)||'{}')}catch{}
+   return {date_from:dateFrom||undefined,date_to:dateTo||undefined,finance_settings:settings};
+  }}/>
  </DigitizationPage>;
 }

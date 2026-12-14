@@ -30,6 +30,7 @@ from .market_search import router as market_router
 from .digitization import summarize as digitization_summarize
 from .digitization_cache import combine_digitization_days, download_digitization_day, requested_days, manual_digitization_latest_day
 from .product_documents import router as product_documents_router
+from .analytics_export import router as analytics_export_router
 from .purchase_shipment_documents import router as purchase_shipment_documents_router
 from .barcode_archive import router as barcode_archive_router
 from .expense_documents import router as expense_documents_router
@@ -116,6 +117,7 @@ def authenticated(request:Request):
 
 app.include_router(market_router,dependencies=[Depends(authenticated)])
 app.include_router(product_documents_router)
+app.include_router(analytics_export_router)
 app.include_router(purchase_shipment_documents_router)
 app.include_router(barcode_archive_router)
 app.include_router(expense_documents_router)
