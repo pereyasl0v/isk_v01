@@ -211,7 +211,7 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Filte
    {lock && <p className="notice" role="status">Загружаем недостающие отчёты WB. Сохранённые дни не запрашиваются повторно.</p>}
    {cache?.pending_days?.length>0&&<p className="notice">Нет полного отчёта WB за {cache.pending_days.length} дн. Опубликованные дни сохранены; ожидающие отчёты за последние 14 дней проверяются утром.</p>}
    <div className="digitization-content">
-    <Finance key={accountId} data={finance} accountId={accountId} api={api} Table={Table}/>
+    <Finance key={accountId} data={finance} accountId={accountId} api={api} Table={Table} exportPeriod={period}/>
    </div>
   </DigitizationPage>;
  }

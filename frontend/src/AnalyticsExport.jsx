@@ -20,7 +20,7 @@ export default function AnalyticsExport({accountId,context={},getContext}){
   }catch(e){setError(e.message)}finally{setBusy(false)}
  }
  return <section className="panel digitization-export">
-  <div><h3><DatabaseBackup size={19}/>Данные для сверки</h3><p className="muted">Вся сохранённая история кабинета. Архив ZIP с базой SQLite и данными JSON.</p></div>
+  <div><h3><DatabaseBackup size={19}/>Данные для сверки</h3><p className="muted">Данные выбранного кабинета за период в оцифровке. ZIP с базой SQLite и данными JSON.</p></div>
   <button type="button" className="primary" disabled={busy||!accountId} onClick={download}><Download size={17}/>{busy?'Формируем архив…':'Выгрузить дамп базы'}</button>
   {error&&<p className="notice" role="alert">{error}</p>}
  </section>;

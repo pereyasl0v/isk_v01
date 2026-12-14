@@ -12,13 +12,13 @@ const money=value=>value==null?'—':number(value)+' ₽';
 const costKey=row=>[row.nmId,row.size,row.barcode].join('|');
 const dateLabel=value=>value?.split('-').reverse().join('.');
 
-export default function WbFinance({data:snapshot,accountId,api,Table}){
+export default function WbFinance({data:snapshot,accountId,api,Table,exportPeriod}){
  const inputs=useWbFinanceInputs(accountId,api);
  const {costs,expenses:expenseMap,tax_rate:taxRate}=inputs.values;
  const [day,setDay]=useState('');
  const [expenseDay,setExpenseDay]=useState('');
  useEffect(()=>{setDay('');setExpenseDay('')},[snapshot?.start,snapshot?.end]);
- if(!snapshot)return <><p className="notice">Читаем ежедневные отчёты из внутренней базы…</p><AnalyticsExport accountId={accountId}/></>;
+ if(!snapshot)return <><p className="notice">Читаем ежедневные отчёты из внутренней базы…</p><AnalyticsExport accountId={accountId} context={{date_from:exportPeriod?.from,date_to:exportPeriod?.to}}/></>;
  const dates=[];
  for(let t=Date.parse(snapshot.start);t<=Date.parse(snapshot.end);t+=86400000)dates.push(new Date(t).toISOString().slice(0,10));
  const selected=day?snapshot.days?.[day]:snapshot;
@@ -89,5 +89,5 @@ export default function WbFinance({data:snapshot,accountId,api,Table}){
   <p className="muted mt-2">Расходы вне WB за выбранный период: {inputs.loaded?money(expenses):'—'}. Суммы сохраняются по датам и кабинетам.</p>
   <p className="muted mt-2">Оценка УСН по реализации WB до удержаний, без учёта страховых взносов.</p>
  </DigitizationSection>}
- operations={<DigitizationOperations title="Начисления WB по типам операций" rows={wbFinanceOperations(reports)} nameLabel="Тип операции" countLabel="Отчётов"/>}/><AnalyticsExport accountId={accountId} context={{date_from:snapshot.start,date_to:snapshot.end,selected_day:day||undefined}}/></>;
+ operations={<DigitizationOperations title="Начисления WB по типам операций" rows={wbFinanceOperations(reports)} nameLabel="Тип операции" countLabel="Отчётов"/>}/><AnalyticsExport accountId={accountId} context={{date_from:exportPeriod?.from||snapshot.start,date_to:exportPeriod?.to||snapshot.end,selected_day:day||undefined}}/></>;
 }
