@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {groups,metrics,match,found,closedRange,productLink} from './catalog.mjs';
+import {linkChoices,groups,metrics,match,found,closedRange,productLink} from './catalog.mjs';
 
 const oz={id:'1',market:'ozon',key:'account:a:1',sku:'77',name:'Щипцы СВП',group:'a',stock:10,orders:[2,2,2],sales:[1,0,3]};
 const wb={id:'1',market:'wb',key:'wb:b:1',name:'Щипцы СВП усиленные',group:'b',stock:8,orders:[2,null,3],sales:[-1,null,3]};
@@ -36,4 +36,13 @@ test('absent stock or no positive sales never produces a misleading forecast',()
 });
 test('Moscow presets end yesterday across year boundaries',()=>{
  assert.deepEqual(closedRange(7,new Date('2026-01-01T21:30:00Z')),{from:'2025-12-26',to:'2026-01-01'});
+});
+
+test('only two free cards can form a pair, even when a linked source is offline',()=>{
+ const list=groups([oz,{...wb,group:oz.group},
+  {...oz,key:'free1',group:'free1'},{...wb,key:'free2',group:'free2',title:'Отдельный товар'},
+  {...wb,key:'hidden',group:'hidden',linked:true}]);
+ assert.deepEqual(linkChoices(list[0],list),[]);
+ assert.deepEqual(linkChoices(list[1],list).map(g=>g.id),['free2']);
+ assert.deepEqual(linkChoices(list[3],list),[]);
 });

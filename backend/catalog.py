@@ -134,6 +134,8 @@ def read_catalog(request: Request, date_from: date, date_to: date):
     store = main.store
     with store.db() as db:
         revision, data = workspace(store, db, user)
+    # A linked listing may be temporarily absent from its account snapshot.
+    sizes = Counter(data['groups'].values())
     accounts, products = [], []
     for account, scope, stocks, activity, cards in sources(store, main.public_accounts(user)):
         provisional = attach_series(store, scope, activity, days, cards)
@@ -142,7 +144,7 @@ def read_catalog(request: Request, date_from: date, date_to: date):
                          'provisional': provisional, 'warning': stocks.get('catalog_error')})
         for card in cards:
             group = data['groups'].get(card['key'], card['key'])
-            card.update(group=group, title=data['names'].get(group))
+            card.update(group=group, title=data['names'].get(group), linked=sizes[group] > 1)
         products.extend(cards)
     return {'days': days, 'cards': products, 'accounts': accounts, 'revision': revision}
 
@@ -151,7 +153,7 @@ class Edit(BaseModel):
     revision: int = Field(ge=0)
     action: Literal['merge', 'detach', 'rename']
     key: str = Field(min_length=1, max_length=150)
-    targets: list[str] = Field(default_factory=list, max_length=200)
+    targets: list[str] = Field(default_factory=list, max_length=1)
     name: str = Field(default='', max_length=240)
 
 
@@ -182,16 +184,16 @@ def change_group(body: Edit, request: Request):
         elif body.action == 'rename':
             names[current] = name
         else:
-            selected = {current, *(groups.get(key, key) for key in body.targets)}
-            if len(selected) < 2:
-                raise HTTPException(422, 'Выберите ещё один товар.')
-            members = {key for key, parent in groups.items() if parent in selected}
-            if not members <= known:
-                raise HTTPException(409, 'Часть карточек недоступна. Проверьте подключения кабинетов.')
+            if not body.targets or body.targets[0] == body.key:
+                raise HTTPException(422, 'Выберите вторую карточку.')
+            other = groups.get(body.targets[0], body.targets[0])
+            sizes = Counter(groups.values())
+            if sizes[current] > 1 or sizes[other] > 1:
+                raise HTTPException(409, 'Карточка уже связана. Сначала отвяжите её.')
             target = groups.get(body.key) or uuid4().hex
-            for key in members | {body.key, *body.targets}:
+            for key in (body.key, body.targets[0]):
                 groups[key] = target
-            for old in selected:
+            for old in (current, other):
                 if old != target and old not in known:
                     names.pop(old, None)
             names[target] = name

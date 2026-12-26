@@ -1,7 +1,7 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {ArrowDown,ArrowUp,ExternalLink,Link2,Search,Unlink,X} from 'lucide-react';
 import ProductDetails from './ProductDetails';
-import {closedRange,found,groups,marketNames,match,metrics,num,productLink,shortDate} from './catalog.mjs';
+import {closedRange,found,groups,marketNames,linked,linkChoices,metrics,num,productLink,shortDate} from './catalog.mjs';
 import './catalog.css';
 
 function Badge({market}){
@@ -82,15 +82,17 @@ function ProductDialog({item,all,accounts,days,close,save,initialTab}){
  const [tab,setTab]=useState(initialTab);
  const [title,setTitle]=useState(item.name.slice(0,240));
  const [query,setQuery]=useState('');
- const [targets,setTargets]=useState([]);
+ const [selection,setSelection]=useState(null);
  const [source,setSource]=useState(item.cards[0].key);
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const unsaved=useRef(false);
  function leave(){return !busy&&(!unsaved.current||window.confirm('Закрыть без сохранения изменений заметки?'))}
  function dismiss(){if(leave())close()}
  const card=item.cards.find(c=>c.key===source)||item.cards[0];
- const choices=useMemo(()=>all.filter(g=>g.id!==item.id).map(g=>({...g,score:match(item,g)}))
-  .sort((a,b)=>b.score-a.score||a.name.localeCompare(b.name,'ru')),[all,item]);
+ const complete=linked(item);
+ const choices=useMemo(()=>linkChoices(item,all),[all,item]);
+ const target=choices.find(g=>g.cards[0].key===selection);
+ const renamed=title.trim()!==item.name;
  useEffect(()=>{
   const node=ref.current;
   node.showModal();
@@ -99,7 +101,7 @@ function ProductDialog({item,all,accounts,days,close,save,initialTab}){
  async function commit(action,key=item.cards[0].key){
   if(busy)return;
   setBusy(true);setError('');
-  try{await save({action,key,name:title,targets:action==='merge'?targets:[]})}
+  try{await save({action,key,name:title,targets:action==='merge'?[target.cards[0].key]:[]})}
   catch(e){setError(e.message);setBusy(false)}
  }
  return <dialog ref={ref} className="cat-dialog product-modal" aria-labelledby="cat-title"
@@ -113,20 +115,20 @@ function ProductDialog({item,all,accounts,days,close,save,initialTab}){
     <button key={t} aria-pressed={tab===t} onClick={()=>{if(t!==tab&&leave()){unsaved.current=false;setTab(t)}}}>{t}</button>)}</div>
    {tab==='Обзор'&&<>
     <Stats cards={item.cards} days={days}/>
-    <button className="cat-action" onClick={()=>setTab('Маркетплейсы')}><Link2 size={16}/>Связать карточки или изменить название</button>
+    <button className="cat-action" onClick={()=>setTab('Маркетплейсы')}><Link2 size={16}/>{complete?'Управлять связью и названием':'Связать карточки или изменить название'}</button>
    </>}
    {tab==='Маркетплейсы'&&<>
     <label className="cat-field">Название в ИСК<input value={title} maxLength={240} onChange={e=>setTitle(e.target.value)}/></label>
     {item.cards.map(c=><Listing key={c.key} card={c} account={accounts.get(c.account)} disabled={busy}
-     detach={item.cards.length>1?()=>{if(window.confirm('Отделить «'+c.name+'» в самостоятельный товар? Файлы и заметки сохранятся.'))commit('detach',c.key)}:null}/>)}
+     detach={complete?()=>{if(window.confirm('Отделить «'+c.name+'» в самостоятельный товар? Файлы и заметки сохранятся.'))commit('detach',c.key)}:null}/>)}
     {choices.length>0&&<>
-     <h3>Добавить карточки</h3>
-     <input type="search" aria-label="Поиск карточек" placeholder="Название, артикул, SKU или штрихкод" value={query} onChange={e=>setQuery(e.target.value)}/>
+     <h3>Добавить карточку</h3>
+     <input type="search" aria-label="Поиск карточек" placeholder="Название, артикул, SKU или штрихкод" value={query} onChange={e=>{setQuery(e.target.value);setSelection(null)}}/>
      <div className="cat-options">
       {choices.filter(g=>found(g,query)).map(g=>{
        const key=g.cards[0].key;
-       return <label key={key}><input type="checkbox" checked={targets.includes(key)} onChange={e=>setTargets(
-        e.target.checked?[...targets,key]:targets.filter(k=>k!==key))}/>
+       return <label key={key}><input type="checkbox" checked={selection===key}
+        onChange={e=>setSelection(e.target.checked?key:null)}/>
         <span><b>{g.name}</b>
          {g.cards.map(c=><small key={c.key}>{marketNames[c.market]} · {accounts.get(c.account).label} · {c.id} · {c.offer_id}</small>)}
          {g.score>0&&<em>{['','Похожее название','Совпадает артикул продавца','Совпадает штрихкод'][g.score]}</em>}
@@ -135,10 +137,10 @@ function ProductDialog({item,all,accounts,days,close,save,initialTab}){
       })}
      </div>
     </>}
-    <div className="cat-footer">
-     <button className="primary" disabled={busy||!title.trim()||(!targets.length&&item.cards[0].title===title.trim())}
-       onClick={()=>commit(targets.length?'merge':'rename')}>{targets.length?'Объединить · '+(item.cards.length+choices.filter(g=>targets.includes(g.cards[0].key)).reduce((n,g)=>n+g.cards.length,0)):item.name===title.trim()?'Оставить отдельным товаром':'Сохранить название'}</button>
-    </div>
+    {(renamed||target||(!complete&&!item.cards[0].title))&&<div className="cat-footer">
+     <button className="primary" disabled={busy||!title.trim()}
+       onClick={()=>commit(target?'merge':'rename')}>{target?'Объединить 2 карточки':renamed?'Сохранить название':'Оставить отдельным товаром'}</button>
+    </div>}
    </>}
    {tab==='Документы и заметки'&&<>
     <label className="cat-field">Карточка для хранения<select value={card.key} onChange={e=>{if(leave()){unsaved.current=false;setSource(e.target.value)}}}>
@@ -221,7 +223,7 @@ export default function Catalog({api,updated,refreshing}){
      <td><button className="cat-name" onClick={()=>open(g.id)}>{g.name}</button>
       <div className="cat-flex">{[...new Set(g.cards.map(c=>c.market))].map(m=><Badge key={m} market={m}/>)}
        <button className="cat-link" onClick={e=>{e.stopPropagation();open(g.id,'Маркетплейсы')}}>
-        <Link2 size={13}/>{g.cards.length>1?g.cards.length+' карт.':g.cards[0].title?'Связать':'Без связи · связать'}
+        <Link2 size={13}/>{g.cards.length>1?g.cards.length+' карт.':linked(g)?'Связано':g.cards[0].title?'Связать':'Без связи · связать'}
        </button>
        {g.sold.count<data.days.length&&<small className="cat-partial">{g.sold.count} из {data.days.length} дн.</small>}
       </div>

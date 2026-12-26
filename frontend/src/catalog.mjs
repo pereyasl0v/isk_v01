@@ -29,6 +29,12 @@ export function groups(cards){
  return [...map.values()].map(item=>({...item,search:normalize([item.name,...item.cards.flatMap(c=>
   [c.name,c.sku,c.offer_id,c.id,...(c.barcodes||[])])].join(' '))}));
 }
+export const linked=item=>item.cards.length>1||item.cards.some(c=>c.linked);
+export function linkChoices(item,all){
+ if(linked(item))return [];
+ return all.filter(g=>g.id!==item.id&&!linked(g)).map(g=>({...g,score:match(item,g)}))
+  .sort((a,b)=>b.score-a.score||a.name.localeCompare(b.name,'ru'));
+}
 export const found=(item,query)=>normalize(query).split(' ').every(word=>item.search.includes(word));
 const sum=items=>items.length&&items.every(n=>n!=null)?items.reduce((a,b)=>a+b,0):null;
 function series(cards,field){

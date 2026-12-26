@@ -76,6 +76,34 @@ class ProductDocumentsApiTests(unittest.TestCase):
             },
         )
 
+    def test_catalog_accepts_only_two_free_listings(self):
+        def snapshot(ids):
+            main.store.save(self.scope, 'inventory', {
+                'products':[{'id':i,'sku':i+10,'name':str(i)} for i in ids]})
+        url = '/api/catalog?date_from=2025-01-01&date_to=2025-01-01'
+        def read():
+            return {int(r['id']):r for r in self.client.get(url).json()['cards']}
+        snapshot([1,2,3])
+        cards = read()
+        def merge(revision, first, *others):
+            return self.client.post('/api/catalog', headers=ORIGIN, json={
+                'revision':revision, 'action':'merge', 'key':cards[first]['key'],
+                'targets':[cards[i]['key'] for i in others], 'name':'Пара'})
+        self.assertEqual(merge(0,1,2,3).status_code,422)
+        self.assertEqual(merge(0,1,1).status_code,422)
+        merge(0,1,2).raise_for_status()
+        self.assertEqual(merge(1,1,3).status_code,409)
+        self.assertEqual(merge(1,3,2).status_code,409)
+        snapshot([1,3])
+        self.assertTrue(read()[1]['linked'])
+        self.assertEqual(merge(1,3,1).status_code,409)
+        snapshot([1,2,3])
+        self.client.post('/api/catalog', headers=ORIGIN, json={
+            'revision':1,'action':'detach','key':cards[1]['key']}).raise_for_status()
+        self.assertFalse(any(c['linked'] for c in read().values()))
+        merge(2,2,3).raise_for_status()
+        self.assertEqual(read()[2]['group'],read()[3]['group'])
+
     def test_shared_catalog_keeps_sources_separate_and_links_persistent(self):
         from backend.security import encrypt_wb_token
         user = self.client.get('/api/auth/me').json()['user']['id']
