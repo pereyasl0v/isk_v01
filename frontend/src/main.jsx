@@ -1,4 +1,5 @@
 import OperatingExpenses from './OperatingExpenses';
+import MobileRefresh from './MobileRefresh';
 import AccountRefresh from './AccountRefresh';
 import useWbAnalyticsData from './useWbAnalyticsData';
 import {wbAccountPeriod,wbAccountUpdatedAt} from './wb-overview-period.mjs';
@@ -825,7 +826,7 @@ function App(){
     }
     return result;
    }
-   const job={kind:chart?'sales':null,running:true,message:'Запускаем загрузку…',error:null};
+   const job={kind:chart?'sales':path==='/account/sync'?'account':null,running:true,message:'Запускаем загрузку…',error:null};
    runningJob.current=job;
    setState(s=>({...s,job}));
    return result;
@@ -835,8 +836,46 @@ function App(){
   }
  }
  async function logout(){try{await api('/auth/logout',{})}finally{setMe(null);clearData()}}
+ const shellRef=useRef(null);
+ const refreshFlight=useRef(null);
+ const [requesting,setRequesting]=useState(null);
+ const [entryPending,setEntryPending]=useState(true);
+ const accountKey=ozonId?'ozon:'+ozonId:wbId?'wb:'+wbId:null;
+ const accountReady=Boolean(ozonId?state?.account_id===ozonId:wbId&&(wbAnalytics.data||wbAnalytics.error));
+ const accountRunning=Boolean(ozonId?state?.job?.running:wbAnalytics.busy||wbAnalytics.data?.job?.running);
+ const submitting=Boolean(accountKey&&requesting===accountKey);
+ const refreshBusy=!accountReady||accountRunning||submitting;
+ async function refreshAccount(){
+  if(refreshBusy||refreshFlight.current===accountKey)return;
+  refreshFlight.current=accountKey;
+  setRequesting(accountKey);
+  try{
+   if(ozonId)await act('/account/sync',{});
+   else{
+    const dates=wbAccountPeriod(wbAnalytics.data?.activity,new Date(),wbAnalytics.requestedFrom);
+    await wbAnalytics.sync('account',dates,true);
+   }
+  }catch(error){setError(error.message)}
+  finally{
+   if(refreshFlight.current===accountKey)refreshFlight.current=null;
+   setRequesting(value=>value===accountKey?null:value);
+  }
+ }
+ // One refresh per login or restored session, independent of route changes and polling.
+ useEffect(()=>{
+  if(!me){setEntryPending(true);return}
+  if(!entryPending||loading||!accountReady)return;
+  if(accountRunning&&ozonId&&state.job.kind!=='account')return;
+  setEntryPending(false);
+  if(!accountRunning)refreshAccount();
+ },[me,loading,entryPending,accountKey,accountReady,accountRunning,state?.job?.kind]);
+ // Hold page-specific background requests until the account job has started.
+ const starting=Boolean(accountKey&&(entryPending||submitting));
+ const pageState=ozonId&&starting&&!accountRunning&&state
+  ?{...state,job:{running:true,kind:'account',message:'Запускаем загрузку…'}}:state;
+ const refreshing=submitting||Boolean(ozonId?state?.job?.running&&state.job.kind==='account':wbAnalytics.data?.job?.running);
  if(!authChecked||loading)return <AppLoader/>;
- if(!me)return <LoginScreen api={api} onSuccess={reload}/>;
+ if(!me)return <LoginScreen api={api} onSuccess={()=>{setLoading(true);return reload()}}/>;
  const generalLinks=me.user.role==='admin'?[...sharedNav,adminNav]:sharedNav;
  const marketplaceNav=ozonId?[['Ozon',ozonNav]]:wbId?
   [['Wildberries',[
@@ -852,20 +891,18 @@ function App(){
       setLoading(true);
       await reload(beforeReload);
      }}/>;
- return <Context.Provider value={{me,state,setState,inv,hist,digi,sales,reload,act,setError}}>
-  <div className="shell"><AppNavigation items={navItems} username={me.user.username} onLogout={logout} mobileActions={mobileLayout?cabinetSwitcher:null}/>
+ return <Context.Provider value={{me,state:pageState,setState,inv,hist,digi,sales,reload,act,setError}}>
+  <div className="shell" ref={shellRef}><AppNavigation items={navItems} username={me.user.username} onLogout={logout} mobileActions={mobileLayout?cabinetSwitcher:null}/>
   <main>
+   {mobileLayout&&accountKey&&<MobileRefresh key={accountKey} root={shellRef} route={location.pathname}
+     busy={refreshBusy} refreshing={refreshing} onRefresh={refreshAccount}/>}
    <header className="app-header">
-    {ozonId&&state&&<AccountRefresh updatedAt={inv?.at} busy={state.job.running}
-     spinning={state.job.running&&state.job.kind!=='sales'}
+    {ozonId&&state&&<AccountRefresh updatedAt={inv?.at} busy={refreshBusy}
+     spinning={submitting||state.job.running&&state.job.kind!=='sales'}
      label={isOzonRetryWaiting(state.job)?'Ожидаем Ozon…':state.job.running&&state.job.kind!=='sales'?'Обновляем…':'Обновить'}
-     onRefresh={()=>act('/account/sync',{})}/>}
+     onRefresh={refreshAccount}/>}
     {wbId&&<AccountRefresh updatedAt={wbAccountUpdatedAt(wbAnalytics.data)}
-     busy={wbAnalytics.busy||Boolean(wbAnalytics.data?.job?.running)}
-     onRefresh={async()=>{
-      const dates=wbAccountPeriod(wbAnalytics.data?.activity,new Date(),wbAnalytics.requestedFrom);
-      try{await wbAnalytics.sync('account',dates,true)}catch(error){setError(error.message)}
-     }}/>}
+     busy={refreshBusy} onRefresh={refreshAccount}/>}
     <div className="header-actions ml-auto">
      {!mobileLayout&&cabinetSwitcher}
      <button className="logout-button" onClick={logout}><LogOut size={16}/> Выйти</button>
@@ -874,7 +911,7 @@ function App(){
    <div className="workspace">
     {((ozonId&&location.pathname==="/")||(wbId&&location.pathname==="/wb/overview"))&&<OverviewGreeting userId={me.user.id||me.user.username}/>}
     {error&&<div role="alert"><Notice>{error}<button className="ml-3" onClick={()=>setError('')}>Закрыть</button></Notice></div>}
-    {state?.job.running&&state.job.kind!=='sales'&&(
+    {state?.job.running&&state.job.kind!=='sales'&&(!mobileLayout||!refreshing||isOzonRetryWaiting(state.job))&&(
       isOzonRetryWaiting(state.job)
        ? location.pathname!=='/digitization'&&<div className="progress ozon-retry-banner" role="status">
           <Clock3 size={18}/><OzonRetryStatus retryAt={state.job.retry_at}/>
@@ -884,12 +921,12 @@ function App(){
     <Routes>
      <Route path="/connection" element={<Connection/>}/>
      {['overview','products','finance','stocks','forecast'].map(section=><Route key={section} path={'/wb/'+section}
-      element={wbId?<WbAnalytics key={wbId+section} section={section} accountId={wbId} analytics={wbAnalytics} api={api} Table={Table} Card={Card} Filter={Filter} SalesChart={SalesHistoryChart}/>
+      element={wbId?<WbAnalytics key={wbId+section} section={section} accountId={wbId} analytics={starting?{...wbAnalytics,busy:true}:wbAnalytics} api={api} Table={Table} Card={Card} Filter={Filter} SalesChart={SalesHistoryChart}/>
        :<Navigate to={ozonId?({overview:"/",finance:"/digitization",stocks:"/stocks",forecast:"/replenishment",products:"/products"}[section]):"/connection"} replace/>}/>)}
      <Route path="/wb/slot-alerts" element={<Navigate to={wbId?"/wb/overview":ozonId?"/":"/connection"} replace/>}/>
      <Route path="/admin/users" element={me.user.role==='admin'?<AdminUsers/>:<Navigate to="/" replace/>}/>
      <Route path="/" element={<RequireOzon><Overview key={me.active_account_id}/></RequireOzon>}/>
-     <Route path="/digitization" element={<RequireOzon><DigitizationCached key={me.active_account_id} state={state?.account_id===me.active_account_id?state:null} digi={digi} act={act}/></RequireOzon>}/>
+     <Route path="/digitization" element={<RequireOzon><DigitizationCached key={me.active_account_id} state={pageState?.account_id===me.active_account_id?pageState:null} digi={digi} act={act}/></RequireOzon>}/>
      <Route path="/expenses" element={<OperatingExpenses api={api} key={me.user.id||me.user.username} userId={me.user.id||me.user.username}/>}/>
      <Route path="/barcodes" element={<BarcodeGenerator/>}/>
      <Route path="/market-calculator" element={<MarketPage/>}/>

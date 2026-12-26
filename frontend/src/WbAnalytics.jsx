@@ -103,7 +103,7 @@ function WbStocks({stocks, articles, refresh, busy}) {
   groups={cards} columns={wbStockColumns} updatedAt={stocks?.at} totalLabel="Доступно к продаже"
   emptyTitle={stocks?'Карточки не найдены':'Остатки пока не загружены'}
   emptyHelp={stocks?'Проверьте поиск и фильтры.':'Нажмите «Обновить», чтобы загрузить остатки и историю заказов WB.'}
-  actions={<button type="button" className="primary" disabled={busy}
+  actions={<button type="button" className="primary wb-stock-refresh" disabled={busy}
    onClick={refresh} title="Обновить остатки и историю заказов">Обновить <RefreshCw size={16}/></button>}/>;
 }
 
@@ -150,7 +150,7 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Filte
    }
   }).catch(e=>{if(live)setError(e.message)}),120);
   return()=>{live=false;clearTimeout(timer)};
- },[section,accountId,period.from,period.to,running,financeReload]);
+ },[section,accountId,period.from,period.to,busy,running,financeReload]);
 
  const loadCalendarMissing=useCallback(async({from,to})=>{
   const q=new URLSearchParams({date_from:from,date_to:to});
