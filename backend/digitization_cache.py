@@ -7,6 +7,7 @@ without network access.
 from collections import defaultdict
 from datetime import date, timedelta
 
+from .digitization import OZON_DISCOUNT_CHANGE
 from .legacy import ApiError
 from .ozon import POSTING_NUMBER
 
@@ -46,6 +47,9 @@ def _sum_sales_facts(items):
             target['sku'] = sku
             for key in ('revenue', 'partner_programs', 'discount_points'):
                 target[key] += float(row.get(key) or 0)
+    # A missing sale_amount must not become a zero-price sale on aggregation.
+    if any(not isinstance(f, dict) or f.get('revenue') is None for f in items):
+        result.pop('revenue')
     result['products'] = list(products.values())
     return result
 
@@ -144,7 +148,8 @@ def combine_digitization_days(rows, first, requested_last, effective_last):
     accrual_types = []
     accrual_rows = []
     by_day_fee_rows = []
-    sales_parts = []
+    before_change, after_change = [], []
+    mixed = first.isoformat() < OZON_DISCOUNT_CHANGE <= effective_last.isoformat()
     buyout_products = []
     buyout_errors = []
     returns_errors = []
@@ -159,9 +164,14 @@ def combine_digitization_days(rows, first, requested_last, effective_last):
     for row in payloads:
         if row.get('accrual_types'):
             accrual_types = row.get('accrual_types') or accrual_types
-        accrual_rows.extend(row.get('accrual_rows') or [])
+        day = str(row.get('day') or row.get('since') or first.isoformat())
+        daily_rows = row.get('accrual_rows') or []
+        if mixed:
+            daily_rows = [dict(item, accrual_date=day) for item in daily_rows]
+        accrual_rows.extend(daily_rows)
         by_day_fee_rows.extend(row.get('by_day_fee_rows') or [])
-        sales_parts.append(row.get('sales_facts') or {})
+        parts = before_change if day < OZON_DISCOUNT_CHANGE else after_change
+        parts.append(row.get('sales_facts') or {})
         buyout_products.extend(row.get('buyout_products') or [])
         if row.get('buyout_error'):
             buyout_errors.append(str(row.get('buyout_error')))
@@ -200,6 +210,11 @@ def combine_digitization_days(rows, first, requested_last, effective_last):
             'date_filter': next(iter(return_filters)) if len(return_filters) == 1 else 'mixed',
         }
 
+    sales_facts = _sum_sales_facts(before_change + after_change)
+    if mixed:
+        sales_facts['before_change'] = _sum_sales_facts(before_change)
+        sales_facts['after_change'] = _sum_sales_facts(after_change)
+
     latest_at = None
     for row in payloads:
         value = row.get('at')
@@ -215,7 +230,7 @@ def combine_digitization_days(rows, first, requested_last, effective_last):
         'accrual_types': accrual_types,
         'accrual_rows': accrual_rows,
         'by_day_fee_rows': by_day_fee_rows,
-        'sales_facts': _sum_sales_facts(sales_parts),
+        'sales_facts': sales_facts,
         'buyout_products': buyout_products,
         'buyout_error': '; '.join(dict.fromkeys(buyout_errors)) or None,
         'placement_cost': None,

@@ -2,6 +2,8 @@
 from collections import defaultdict
 import math
 
+OZON_DISCOUNT_CHANGE = '2026-12-01'
+
 REVENUE_TYPE = 'Выручка'
 RETURN_REVENUE_TYPE = 'Возврат выручки'
 PARTNER_BUCKET = 'Программы партнеров'
@@ -136,6 +138,16 @@ def summarize(snapshot):
     rows = snapshot.get('accrual_rows') or []
     by_day_fee_rows = snapshot.get('by_day_fee_rows') or []
     sales_facts = snapshot.get('sales_facts') or {}
+    first = str(snapshot.get('since') or snapshot.get('day') or '')
+    last = str(snapshot.get('effective_to') or snapshot.get('to') or first)
+    mixed = bool(first and first < OZON_DISCOUNT_CHANGE <= last)
+    if mixed and not {'before_change', 'after_change'}.issubset(sales_facts):
+        # A legacy aggregate cannot separate points from service adjustments.
+        raise ValueError('Для переходного периода нужны дневные начисления Ozon.')
+    old_facts = sales_facts['before_change'] if mixed else sales_facts
+    new_facts = sales_facts['after_change'] if mixed else sales_facts
+    use_revenue = mixed or first >= OZON_DISCOUNT_CHANGE
+    new_gross = defaultdict(float)
     buyouts = snapshot.get('buyout_products') or []
 
     by_bucket = defaultdict(float)
@@ -172,6 +184,11 @@ def summarize(snapshot):
         if bucket == COMMISSION_BUCKET and quantity > 0 and signed_seller_price:
             gross = abs(signed_seller_price) * quantity
             is_return = signed_seller_price < 0 or amount > 0
+            if use_revenue and (not mixed or str(row.get('accrual_date') or '') >= OZON_DISCOUNT_CHANGE):
+                signed = -gross if is_return else gross
+                new_gross[None] += signed
+                if sku not in (None, '', 0, '0'):
+                    new_gross[str(sku)] += signed
             if is_return:
                 return_realization += gross
                 return_quantity += quantity
@@ -191,19 +208,29 @@ def summarize(snapshot):
 
     revenue = _number(sales_facts.get('revenue'))
     partner_programs = _number(sales_facts.get('partner_programs'))
-    discount_points = abs(_number(sales_facts.get('discount_points')))
-    if not sales_facts:
+    # From December bonus is a service adjustment. sale_amount already
+    # includes partner programs. Marketplace buyouts are added separately.
+    discount_points = 0.0
+    if not use_revenue or mixed:
+        discount_points = abs(_number(old_facts.get('discount_points')))
+        for item in old_facts.get('products') or []:
+            sku = str(item.get('sku') or '0')
+            if sku != '0':
+                products[sku]['sku'] = sku
+                products[sku]['discount_points'] += abs(_number(item.get('discount_points')))
+    if use_revenue:
+        if new_facts.get('revenue') is None and (new_gross or new_facts.get('discount_points')):
+            raise ValueError('Для расчёта скидки нужна выручка по дневным начислениям Ozon.')
+        discount_points += new_gross[None] - _number(new_facts.get('revenue'))
+        for item in new_facts.get('products') or []:
+            sku = str(item.get('sku') or '0')
+            if sku != '0' and item.get('revenue') is not None:
+                products[sku]['sku'] = sku
+                products[sku]['discount_points'] += new_gross[sku] - _number(item['revenue'])
+    if not sales_facts and not use_revenue:
         revenue = by_bucket.get(REVENUE_TYPE, 0.0)
         partner_programs = by_bucket.get(PARTNER_BUCKET, 0.0)
         discount_points = abs(by_bucket.get(DISCOUNT_BUCKET, 0.0))
-
-    for item in sales_facts.get('products') or []:
-        sku = item.get('sku')
-        if sku in (None, '', 0, '0'):
-            continue
-        p = products[str(sku)]
-        p['sku'] = str(sku)
-        p['discount_points'] += abs(_number(item.get('discount_points')))
 
     buyout_gross = buyout_sales = buyout_commission = buyout_quantity = 0.0
     for item in buyouts:
@@ -363,7 +390,7 @@ def summarize(snapshot):
         row['sales_quantity'] = int(round(row['sales_quantity']))
         row['realization'] = round(row['realization'], 2)
         row['discount_points'] = round(row.get('discount_points', 0.0), 2)
-        row['sales_amount'] = round(row['realization'] - abs(row['discount_points']), 2)
+        row['sales_amount'] = round(row['realization'] - row['discount_points'], 2)
         product_rows.append(dict(row))
     product_rows.sort(key=lambda row: abs(row['realization']), reverse=True)
 

@@ -7,6 +7,7 @@ import urllib.parse
 import urllib.request
 from datetime import date, datetime, time as dt_time, timedelta, timezone
 from openpyxl import load_workbook
+from .digitization import OZON_DISCOUNT_CHANGE
 from .legacy import Ozon as BaseOzon, ApiError, ALLOWED
 
 ALLOWED.update({
@@ -763,6 +764,7 @@ class Ozon(BaseOzon):
             raise ApiError('Ozon вернул некорректный справочник начислений.')
 
         raw_accruals = []
+        boundary = 0
         posting_numbers = set()
         if effective_last >= first:
             current_day = first
@@ -790,6 +792,8 @@ class Ozon(BaseOzon):
                     last_id = nxt
                 else:
                     raise ApiError('Слишком много страниц финансовых начислений за один день.')
+                if current_day.isoformat() < OZON_DISCOUNT_CHANGE:
+                    boundary = len(raw_accruals)
                 progress(f'Начисления Ozon: {current_day.isoformat()} · {len(raw_accruals)} блоков')
                 current_day += timedelta(days=1)
 
@@ -801,6 +805,9 @@ class Ozon(BaseOzon):
         accrual_rows.extend(self._flatten_fee_rows(raw_accruals, include_posting=False))
         by_day_fee_rows = self._flatten_fee_rows(raw_accruals, include_posting=True)
         sales_facts = self._sales_facts(raw_accruals)
+        if first.isoformat() < OZON_DISCOUNT_CHANGE <= effective_last.isoformat():
+            sales_facts['before_change'] = self._sales_facts(raw_accruals[:boundary])
+            sales_facts['after_change'] = self._sales_facts(raw_accruals[boundary:])
         progress(f'Строк начислений для сверки: {len(accrual_rows)}')
 
         buyout_products = []
