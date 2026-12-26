@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {linkChoices,groups,metrics,match,found,closedRange,productLink} from './catalog.mjs';
+import {accountNames,linkChoices,groups,metrics,match,found,closedRange,productLink} from './catalog.mjs';
 
 const oz={id:'1',market:'ozon',key:'account:a:1',sku:'77',name:'Щипцы СВП',group:'a',stock:10,orders:[2,2,2],sales:[1,0,3]};
 const wb={id:'1',market:'wb',key:'wb:b:1',name:'Щипцы СВП усиленные',group:'b',stock:8,orders:[2,null,3],sales:[-1,null,3]};
@@ -19,19 +19,19 @@ test('titles, codes and suggestions never link listings without explicit groupin
  assert.ok(productLink(wb).endsWith('/1/detail.aspx'));
 });
 test('combine only common days, keep real zeros, count returns and orders independently',()=>{
- const v=metrics([oz,wb]);
+ const v=metrics([oz,wb],'sales');
  assert.deepEqual(v.sales,[0,null,6]);
  assert.deepEqual(v.sold,{rate:3,count:2,total:6});
  assert.equal(v.ozon,2);assert.equal(v.wb,1);
  assert.equal(v.ordered.rate,4.5);
  assert.equal(v.stock,18);assert.equal(v.cover,6);
  assert.equal(metrics([oz]).sold.count,3);
- assert.equal(metrics([oz,{...oz,sales:[0,1,1]}]).rate,2);
+ assert.equal(metrics([oz,{...oz,sales:[0,1,1]}],'sales').rate,2);
 });
 test('absent stock or no positive sales never produces a misleading forecast',()=>{
  assert.equal(metrics([{...oz,stock:null},wb]).stock,null);
- assert.equal(metrics([{...oz,sales:[null,null,null]}]).rate,null);
- assert.equal(metrics([{...wb,sales:[-1,0,0]}]).cover,null);
+ assert.equal(metrics([{...oz,sales:[null,null,null]}],'sales').rate,null);
+ assert.equal(metrics([{...wb,sales:[-1,0,0]}],'sales').cover,null);
  assert.equal(metrics([wb]).ozon,null);
 });
 test('Moscow presets end yesterday across year boundaries',()=>{
@@ -45,4 +45,34 @@ test('only two free cards can form a pair, even when a linked source is offline'
  assert.deepEqual(linkChoices(list[0],list),[]);
  assert.deepEqual(linkChoices(list[1],list).map(g=>g.id),['free2']);
  assert.deepEqual(linkChoices(list[3],list),[]);
+});
+
+test('orders drive coverage by default, with separate totals for the two marketplaces',()=>{
+ const combined=metrics([oz,wb]);
+ assert.equal(combined.mode,'orders');
+ assert.deepEqual(combined.points,[4,null,5]);
+ assert.equal(combined.rate,4.5);
+ assert.equal(combined.ozon,2);
+ assert.equal(combined.wb,2.5);
+ assert.equal(combined.cover,4);
+ assert.equal(metrics([oz]).cover,5);
+ assert.equal(metrics([wb]).cover,3);
+ assert.equal(metrics([oz],'sales').cover,7);
+ assert.equal(metrics([wb],'sales').cover,8);
+ assert.deepEqual(combined.channels.wb.points,[2,null,3]);
+});
+test('unknown and zero orders do not fall back to sales, no rounding before division',()=>{
+ assert.equal(metrics([{...oz,orders:[null,null,null]}]).cover,null);
+ assert.equal(metrics([{...oz,orders:[0,0,0]}]).cover,null);
+ assert.equal(metrics([{...oz,orders:[1,1,0]}]).cover,15);
+ assert.equal(metrics([{...oz,stock:0}]).cover,0);
+});
+test('account display labels avoid raw IDs and keep stable numbering across refreshes',()=>{
+ const list=[{market:'wb',id:'z',label:'secret'},{market:'ozon',id:'u',label:'123456789'}];
+ assert.equal(accountNames(list).get('z').display,'Wildberries');
+ list.push({market:'wb',id:'b'});
+ const labels=accountNames(list);
+ assert.equal(labels.get('u').display,'Ozon');
+ assert.equal(labels.get('z').display,'Wildberries · Кабинет 2');
+ assert.equal(accountNames(list.reverse()).get('z').display,labels.get('z').display);
 });

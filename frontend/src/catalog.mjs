@@ -45,22 +45,33 @@ function stats(points){
  const total=sum(known);
  return {total,count:known.length,rate:known.length?total/known.length:null};
 }
-export function metrics(cards){
+export function accountNames(accounts){
+ const names=new Map();
+ for(const market of Object.keys(marketNames)){
+  const list=accounts.filter(a=>a.market===market).sort((a,b)=>a.id.localeCompare(b.id));
+  const brand=market==='wb'?'Wildberries':'Ozon';
+  list.forEach((a,i)=>names.set(a.id,{...a,display:list.length>1?brand+' · Кабинет '+(i+1):brand}));
+ }
+ return names;
+}
+export function metrics(cards,mode='orders'){
  const sales=series(cards,'sales'),orders=series(cards,'orders');
  const sold=stats(sales),ordered=stats(orders);
+ const points=mode==='orders'?orders:sales;
+ const active=mode==='orders'?ordered:sold;
  const stock=sum(cards.map(c=>c.stock));
  const channels={};
  for(const market of Object.keys(marketNames)){
   const subset=cards.filter(c=>c.market===market);
   if(!subset.length)continue;
-  const points=series(subset,'sales');
-  // Contributions in the list share the denominator of total sales.
-  const rate=stats(points.map((v,i)=>sales[i]==null?null:v)).rate;
-  channels[market]={points,rate};
+  const perMarket=series(subset,mode);
+  // Contributions in the list share the denominator of the selected metric.
+  const rate=stats(perMarket.map((v,i)=>points[i]==null?null:v)).rate;
+  channels[market]={points:perMarket,rate};
  }
- return {sales,orders,sold,ordered,channels,stock,rate:sold.rate,
+ return {sales,orders,sold,ordered,channels,stock,points,active,mode,rate:active.rate,
   ozon:channels.ozon?.rate??null,wb:channels.wb?.rate??null,
-  cover:stock!=null&&sold.rate>0?Math.floor(stock/sold.rate):null};
+  cover:stock!=null&&active.total>0?Math.floor(stock*active.count/active.total):null};
 }
 export function productLink(card){
  if(card.market==='wb')return 'https://www.wildberries.ru/catalog/'+encodeURIComponent(card.id)+'/detail.aspx';

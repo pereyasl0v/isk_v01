@@ -1,5 +1,5 @@
 .cat,.cat-dialog{min-width:0;color:#23372f;font-size:13px;font-variant-numeric:tabular-nums}
-.cat-flex,.cat-tabs,.cat-listing a,.cat-dialog button,.cat-grid th button{display:flex;align-items:center;gap:7px}
+.cat-flex,.cat-tabs,.cat-dialog button,.cat-grid th button{display:flex;align-items:center;gap:7px}
 .cat-flex{flex-wrap:wrap}
 .cat-tools{gap:10px;margin-bottom:12px}
 .cat-search{flex:1;min-width:215px;position:relative}
@@ -31,15 +31,12 @@
 .cat-note,.cat-range{margin:12px 0}
 .cat small.cat-partial{color:#94621e}
 body:has(.cat-dialog[open]){overflow:hidden}
-dialog.cat-dialog.product-modal{margin:auto;padding:0;width:min(760px,96vw);max-height:92dvh;background:#fff;overscroll-behavior:contain}
+dialog.cat-dialog.product-modal{margin:auto;padding:0;width:min(788px,96vw);max-height:92dvh;background:#fff;overscroll-behavior:contain}
 .cat-dialog::backdrop{background:#142c2380}
 .cat-body{padding:22px;overflow-wrap:anywhere}
 .cat-body h2{margin-top:5px}
 .cat-body>.cat-tabs{margin:18px 0}
 .cat-body h3{margin:18px 0 10px;font-weight:650}
-.cat-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
-.cat-stats>div{border:1px solid #e2ebe6;border-radius:10px;padding:12px}
-.cat-stats strong{font-size:22px;font-weight:650;color:#174e3c}
 .cat-chart{border-top:1px solid #e3ebe5;padding-top:16px;margin-top:16px}
 .cat-chart .cat-flex{gap:12px}
 .cat-chart strong{margin-right:auto}
@@ -47,12 +44,6 @@ dialog.cat-dialog.product-modal{margin:auto;padding:0;width:min(760px,96vw);max-
 .cat-chart text{font-size:12px;fill:#61766d}
 .cat-chart input{width:100%;height:12px;accent-color:#1b5945}
 .cat-dialog button.cat-action{margin-top:22px;background:#edf6f1;border:0;color:#1b5945;white-space:normal}
-.cat-listing{border:1px solid #dfeae3;border-radius:12px;padding:14px;margin:12px 0}
-.cat-listing .cat-flex{margin-bottom:8px;font-size:12px}
-.cat-listing a{color:#175840;text-decoration:underline}
-.cat-listing button{margin-left:auto;font-size:12px;padding:6px 9px}
-.cat-listing .cat-stats{margin:10px 0;grid-template-columns:repeat(auto-fit,minmax(92px,1fr))}
-.cat-listing .cat-stats>div{padding:6px;border:none;background:#f6f9f7}
 .cat-field{display:grid;gap:6px;font-weight:600}
 .cat-dialog select,.cat-dialog input:not([type=checkbox]){width:100%;font-weight:400}
 .cat-options{max-height:240px;overflow:auto;overscroll-behavior:contain;margin-top:8px}
@@ -64,11 +55,9 @@ dialog.cat-dialog.product-modal{margin:auto;padding:0;width:min(760px,96vw);max-
  .cat-tools>*{flex-basis:100%}
  .cat .cat-tabs button{flex:1;padding:8px 5px;font-size:11px}
  .cat-body{padding:14px}
- .cat-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
- .cat-stats>div{padding:9px}
  .cat-grid th,.cat-grid td{padding:10px 8px}
  .cat-grid th:first-child,.cat-grid td:first-child{position:sticky;left:0;background:#fff;z-index:1;min-width:145px;width:36vw;max-width:175px}
- .cat-grid table{min-width:630px}
+ .cat-grid table{min-width:705px}
  .cat button.cat-name{font-size:12px}
  .cat-grid .cat-flex{gap:4px}
  .cat-chart text{font-size:16px}
@@ -77,3 +66,72 @@ dialog.cat-dialog.product-modal{margin:auto;padding:0;width:min(760px,96vw);max-
 .cat .cat-link{display:inline-flex;font-size:12px;padding:2px 4px;gap:4px;color:#32604f;border:none;background:none}
 .cat .cat-link:hover{background:#e5f1eb;text-decoration:underline}
 .cat .cat-dialog input[type=checkbox],.cat .cat-dialog input[type=range]{padding:0}
+
+.cat-title,.cat-modebar,.cat-switch,.cat-listing header,.cat-cover,.cat-listing summary,.cat-listing a{display:flex;align-items:center}
+.cat-title{gap:7px}
+.cat-title h2{margin:0;line-height:1.28}
+.cat-title button,.cat-listing a{border:0;background:transparent;color:#60776c;padding:6px;border-radius:8px;flex-shrink:0}
+.cat-modebar{justify-content:space-between;gap:12px;flex-wrap:wrap;margin:16px 0}
+.cat-modebar>span{font-size:12px;color:#586e64}
+.cat-switch{padding:3px;border:1px solid #dfe8e2;border-radius:12px;background:#f3f7f5;gap:2px}
+.cat-switch button{font-weight:600;min-width:96px;font-size:13px;border:0;border-radius:9px;padding:8px 14px;box-shadow:none;background:transparent;color:#526960}
+.cat-switch button[aria-pressed=true],.cat-switch button[aria-pressed=true]:hover{color:white;background:#185441;box-shadow:0 2px 4px #0e493524}
+.cat-grid th button{font-size:13px;color:#294a3d;text-align:right;line-height:1.3}
+.cat-grid th small{font-size:11px;font-weight:400;color:#64776f;margin-top:3px}
+.cat-grid th:nth-child(4){background:#e8f4ed}
+.cat-grid td:nth-child(4){font-weight:650}
+.cat-grid th:first-child{width:36%}
+.cat-grid th:nth-child(2) button{color:#1b58b3}
+.cat-grid th:nth-child(3) button{color:#922c9f}
+.cat-listings{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));align-items:start;gap:15px;margin-top:14px}
+.cat-listing{position:relative;min-width:0;border:1px solid #dce7e1;border-radius:16px;background:#fff;padding:17px 18px 0;box-shadow:0 3px 9px #163c2610}
+.cat-listing header{gap:10px;padding:0;margin:0;height:auto;border:0;position:static;background:transparent;min-height:0}
+.cat-listing header h3{margin:0;line-height:1.3;font-size:16px;letter-spacing:-.25px}
+.cat-listing a{margin-left:auto}
+.cat-listing a:hover,.cat-title button:hover{background:#edf5f1;color:#154e3c}
+.cat-logo{display:grid;place-items:center;flex:none;width:34px;height:34px;font-size:14px;font-weight:800;border-radius:10px;letter-spacing:-.7px;color:white;background:linear-gradient(145deg,#de30a2,#862bb7)}
+.ozon .cat-logo{background:linear-gradient(145deg,#397efb,#0354d9);font-size:19px;letter-spacing:-1px}
+.cat-cover{justify-content:space-between;gap:8px;padding:15px 14px;border-radius:12px;margin:16px 0 10px;background:#eff4f2;color:#385748}
+.cat-cover.low{color:#a03928;background:#fff1eb}
+.cat-cover.medium{color:#845315;background:#fff6e3}
+.cat-cover.good{color:#13533f;background:#eaf6ef}
+.cat-cover strong{font-size:26px;letter-spacing:-.8px;line-height:1.25;font-weight:700}
+.cat-cover strong span{font-size:14px;letter-spacing:0;font-weight:550}
+.cat-cover small{color:inherit;font-weight:500;line-height:1.35;margin-bottom:4px}
+.cat-onhand{text-align:right;color:#344b40}
+.cat-flow>div{display:grid;grid-template-columns:1.12fr 1fr 1fr;align-items:center;text-align:right;border-radius:8px;gap:4px;font-size:14px;padding:10px}
+.cat-flow>div>:first-child{text-align:left}
+.cat-flow .cat-flow-head{font-size:11px;font-weight:500;padding-block:6px;color:#64796e}
+.cat-flow .current{color:#154c39;font-weight:650;background:#f1f6f3}
+.cat-flow small{font-size:10px;color:#8a5a18}
+.cat-listing details{margin-top:14px;border-top:1px solid #e6ede8}
+.cat-listing summary,.cat .cat-detach{gap:5px;color:#526b60;padding:0;height:44px;font-size:12px;font-weight:550;cursor:pointer;width:max-content}
+.cat-listing summary::-webkit-details-marker{display:none}
+.cat-listing details[open] summary svg{transform:rotate(180deg)}
+.cat-listing dl{padding-bottom:10px;font-size:12px;margin:0}
+.cat-listing dl>div{display:grid;grid-template-columns:43% 1fr;gap:8px;padding:6px 0}
+.cat-listing dt{color:#62766b}
+.cat-listing dd{text-align:right;overflow-wrap:anywhere;margin:0}
+.cat .cat-detach{position:absolute;right:18px;bottom:0;background:white;border:0}
+.cat .cat-detach:hover{color:#9e3f30;background:white}
+.cat-listing:has(details[open]) .cat-detach{position:static;margin-left:auto;border-top:1px solid #edf1ee;border-radius:0}
+.cat-summary{display:grid;grid-template-columns:1fr 1fr;align-items:stretch;gap:20px}
+.cat-summary .cat-cover{margin:0;padding:16px}
+.cat-summary .cat-flow{align-self:center}
+@media(max-width:680px){
+ .cat-summary,.cat-listings{grid-template-columns:1fr;gap:12px}
+ .cat-modebar{gap:8px;margin:12px 0}
+ .cat-modebar>span{font-size:11px}
+ .cat-switch{flex:1}
+ .cat-switch button{flex:1;min-width:0}
+ .cat-listing{padding:13px 12px 0}
+ .cat-cover{margin-top:12px;padding:12px}
+ .cat-cover strong{font-size:23px}
+ .cat-cover small{font-size:11px}
+ .cat-grid th button{font-size:12px}
+ .cat-grid th small{font-size:10px}
+ .cat-grid th:first-child{width:36vw}
+ .cat .cat-detach{right:12px}
+ .cat-dialog .cat-tabs{display:grid;grid-template-columns:auto auto 1fr}
+ .cat-dialog .cat-tabs button{white-space:normal;line-height:1.25;min-height:38px}
+}
