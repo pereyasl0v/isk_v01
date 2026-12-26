@@ -1,7 +1,6 @@
 import AnalyticsExport from './AnalyticsExport';
 import DigitizationOperations from './DigitizationOperations';
 import {wbFinanceOperations} from './wb-finance-operations.mjs';
-import {useEffect,useState} from 'react';
 import {Boxes,Calculator,ReceiptText,Truck} from 'lucide-react';
 import {DigitizationLayout,DigitizationSection,Metric} from './DigitizationLayout';
 import {useWbFinanceInputs} from './wb-finance-inputs';
@@ -10,28 +9,23 @@ const format=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
 const number=value=>value==null?'—':format.format(value);
 const money=value=>value==null?'—':number(value)+' ₽';
 const costKey=row=>[row.nmId,row.size,row.barcode].join('|');
-const dateLabel=value=>value?.split('-').reverse().join('.');
 
 export default function WbFinance({data:snapshot,accountId,api,Table,exportPeriod}){
  const inputs=useWbFinanceInputs(accountId,api);
- const {costs,expenses:expenseMap,tax_rate:taxRate}=inputs.values;
- const [expenseDay,setExpenseDay]=useState('');
- useEffect(()=>{setExpenseDay('')},[snapshot?.start,snapshot?.end]);
+ const {costs,tax_rate:taxRate}=inputs.values;
  if(!snapshot)return <><p className="notice">Читаем ежедневные отчёты из внутренней базы…</p><AnalyticsExport accountId={accountId} context={{date_from:exportPeriod?.from,date_to:exportPeriod?.to}}/></>;
- const dates=[];
- for(let t=Date.parse(snapshot.start);t<=Date.parse(snapshot.end);t+=86400000)dates.push(new Date(t).toISOString().slice(0,10));
+ const dayCount=Math.max(0,1+(Date.parse(snapshot.end)-Date.parse(snapshot.start))/86400000);
  const reports=snapshot.reports||[];
  const items=snapshot.items||[];
  const totals=snapshot.totals||{};
- const expenses=dates.reduce((sum,date)=>sum+Number(expenseMap[date]||0),0);
  const complete=reports.length>0&&reports.every(report=>report.detail);
  const covered=inputs.loaded&&complete&&items.every(row=>costs[costKey(row)]!=null);
  const cogs=covered?items.reduce((sum,row)=>sum+row.quantity*costs[costKey(row)],0):null;
  const realized=totals.sales;
  const tax=inputs.loaded&&Number.isFinite(realized)?Math.round(Math.max(0,realized)*taxRate)/100:null;
- const profit=covered&&tax!=null?Math.round((totals.payable-cogs-tax-expenses)*100)/100:null;
+ const profit=covered&&tax!=null?Math.round((totals.payable-cogs-tax)*100)/100:null;
  const reportedDays=new Set(reports.map(row=>row.start));
- const periodComplete=reportedDays.size===dates.length;
+ const periodComplete=reportedDays.size===dayCount;
  const metrics=[
   {label:periodComplete?'Чистая прибыль / Маржинальность':'Чистая прибыль (предварительно)',value:profit,
    note:realized&&profit!=null?number(profit/realized*100)+'%':undefined,icon:Boxes},
@@ -42,7 +36,6 @@ export default function WbFinance({data:snapshot,accountId,api,Table,exportPerio
   {label:'Хранение',value:totals.storage,icon:Boxes},
   {label:'Обработка товара',value:totals.processing},
   {label:'Себестоимость продаж',value:cogs,icon:Calculator},
-  {label:'Операционные расходы',value:inputs.loaded?expenses:null},
   {label:'Расчётный налог УСН',value:tax,note:tax==null?undefined:`${number(taxRate)}% от ${money(Math.max(0,realized))}`,icon:ReceiptText},
  ];
  function field(kind,key,label,{min=0,max=1e9}={}){
@@ -53,13 +46,12 @@ export default function WbFinance({data:snapshot,accountId,api,Table,exportPerio
    onBlur={event=>inputs.save(kind,key,event.target.validity.badInput)}
    onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();inputs.save(kind,key,event.currentTarget.validity.badInput)}}}/>;
  }
- const editingDay=(dates.includes(expenseDay)?expenseDay:dates.at(-1))||'';
  return <><DigitizationLayout header={<>
   {inputs.error&&<p className="notice" role="alert">{inputs.error} {!inputs.loaded&&<button type="button" onClick={inputs.retry}>Повторить</button>}</p>}
   {!inputs.loaded&&!inputs.error&&<p className="muted" role="status">Читаем себестоимость и расходы из базы…</p>}
   {Object.keys(inputs.pending).length>0&&<p className="muted" role="status">Сохраняем в базе…</p>}
   {!reports.length?<p className="notice">WB пока не опубликовал ежедневные отчёты за выбранные даты. Это не означает, что продаж или расходов не было.</p>
-   :!periodComplete&&<p className="notice">Отчёты опубликованы за {reportedDays.size} из {dates.length} дн. Прибыль предварительная.</p>}
+   :!periodComplete&&<p className="notice">Отчёты опубликованы за {reportedDays.size} из {dayCount} дн. Прибыль предварительная.</p>}
   {complete&&!covered&&inputs.loaded&&<p className="notice">Для расчёта чистой прибыли укажите себестоимость проданных или возвращённых товаров.</p>}
   {reports.length>0&&!complete&&<p className="notice">По части отчётов ещё нет полной детализации WB.</p>}
  </>} metrics={reports.length>0&&metrics.map(metric=><Metric key={metric.label} {...metric}/>)}
@@ -71,15 +63,10 @@ export default function WbFinance({data:snapshot,accountId,api,Table,exportPerio
    ['cost','Себестоимость единицы, ₽',(_,row)=>field('costs',costKey(row),`Себестоимость ${row.article||row.nmId}, ${row.barcode||row.size}`)],
   ]}/>
  </DigitizationSection>}
- expenses={<DigitizationSection title="Налоги и операционные расходы">
-  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+ expenses={<DigitizationSection title="Налоги">
+  <div className="max-w-xs">
    <label className="field">УСН «Доходы», %{field('tax_rate','rate','УСН «Доходы», %',{max:100})}</label>
-   <label className="field">Дата расхода<select value={editingDay} onChange={event=>setExpenseDay(event.target.value)}>
-    {dates.map(date=><option value={date} key={date}>{dateLabel(date)}</option>)}
-   </select></label>
-   {editingDay&&<label className="field">Расходы вне WB за день, ₽{field('expenses',editingDay,'Расходы вне WB за день, ₽',{min:-1e9})}</label>}
   </div>
-  <p className="muted mt-2">Расходы вне WB за выбранный период: {inputs.loaded?money(expenses):'—'}. Суммы сохраняются по датам и кабинетам.</p>
   <p className="muted mt-2">Оценка УСН по реализации WB до удержаний, без учёта страховых взносов.</p>
  </DigitizationSection>}
  operations={<DigitizationOperations title="Начисления WB по типам операций" rows={wbFinanceOperations(reports)} nameLabel="Тип операции" countLabel="Отчётов"/>}/><AnalyticsExport accountId={accountId} context={{date_from:exportPeriod?.from||snapshot.start,date_to:exportPeriod?.to||snapshot.end}}/></>;

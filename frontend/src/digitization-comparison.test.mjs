@@ -35,16 +35,15 @@ test('positive and negative tone follows whether higher or lower is better', () 
 
 test('period metrics use the same local product costs and tax settings', () => {
   const digi={metrics:{sales_amount:1000,sales_quantity:10,realization:1100,orders_amount:1200,orders_quantity:12,discount_points:100,logistics:50,nominal_commission:100,acquiring:10,advertising:20,storage:5,paid_acceptance:3,penalties:2,other_deductions:4,compensations:6,buyout_percent:90},components:{marketplace_buyout_commission:30},products:[{sku:'1',sales_quantity:10}]};
-  const result=calculateDigitizationPeriodMetrics(digi,{'1':{cost:40,fulfillment:5}},{taxRate:6,vatRate:0,operationalExpenses:10,operationalIncome:0});
+  const result=calculateDigitizationPeriodMetrics(digi,{'1':{cost:40,fulfillment:5}},{taxRate:6,vatRate:20,operationalExpenses:10,operationalIncome:500});
   assert.equal(result.cogs,450);
   assert.equal(result.sales,1000);
   assert.equal(result.buyoutPercent,90);
   assert.equal(result.averageCogs,45);
-  assert.equal(result.operationalExpenses,10);
+  assert.deepEqual(result,calculateDigitizationPeriodMetrics(digi,{'1':{cost:40,fulfillment:5}},{taxRate:6}));
   assert.equal(result.taxBase,976);
   assert.equal(result.taxes,58.56);
-  assert.equal(result.cleanWithoutOps,403.44);
-  assert.equal(result.cleanProfit,393.44);
+  assert.equal(result.cleanProfit,403.44);
 });
 
 

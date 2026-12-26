@@ -161,7 +161,7 @@ export default function DigitizationCached({state,digi,act}){
   {!invalid&&cacheState.hit&&<div className="digitization-content"><Digitization state={state} digi={active} act={act} autoLoadComparisons={cacheState.daily}/></div>}
   <AnalyticsExport accountId={state?.account_id} getContext={()=>{
    let settings={};try{settings=JSON.parse(localStorage.getItem('isk-digitization-settings-'+state.client_id)||'{}')}catch{}
-   return {date_from:dateFrom||undefined,date_to:dateTo||undefined,finance_settings:settings};
+   return {date_from:dateFrom||undefined,date_to:dateTo||undefined,finance_settings:{taxRate:settings?.taxRate??6}};
   }}/>
  </DigitizationPage>;
 }

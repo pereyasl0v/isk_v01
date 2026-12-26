@@ -24,9 +24,6 @@ Amount = Annotated[FiniteFloat, Field(ge=0, le=1_000_000_000)]
 
 class FinanceSettings(BaseModel):
     taxRate: Amount = 6
-    vatRate: Amount = 0
-    operationalExpenses: Amount = 0
-    operationalIncome: Amount = 0
 
 
 class ExportContext(BaseModel):
@@ -95,7 +92,7 @@ def build_export(store, account_id, marketplace, context):
         if marketplace == 'ozon':
             selections += [('digitization_product_costs', 'account_id=?', (account_id,))]
         else:
-            selections += [('wb_finance_inputs', 'account_id=?', (account_id,))]
+            selections += [('wb_finance_inputs', "account_id=? AND (input_key='tax_rate' OR input_key GLOB 'cost:*')", (account_id,))]
         snapshot_selection(database, snapshot_path, selections)
         with closing(sqlite3.connect(snapshot_path)) as source, closing(sqlite3.connect(db_path)) as target, zipfile.ZipFile(
                 archive_path, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
@@ -114,8 +111,7 @@ def build_export(store, account_id, marketplace, context):
                             continue
                         if table == 'wb_finance_inputs':
                             key = row['input_key']
-                            if not (key == 'tax_rate' or key.startswith('cost:') and key[5:] in wb_keys
-                                    or key.startswith('expense:') and first <= key[8:] <= last):
+                            if key != 'tax_rate' and key[5:] not in wb_keys:
                                 continue
                         for key in ('payload', 'products_payload'):
                             if row.get(key) is not None:
@@ -148,7 +144,7 @@ def build_export(store, account_id, marketplace, context):
                 'Дневные факты — основной источник. Старые периоды служат справочными снимками внутри выбранных дат.\n'
                 'Периоды могут пересекаться: их нельзя суммировать поверх дневных фактов.\n'
                 'Себестоимость включена только для товаров в выбранных фактах; ставка налога — справочный параметр.\n'
-                'Расходы WB включены только за выбранные даты. Общие бизнес-таблицы и история других дат исключены.\n'
+                'Общие бизнес-таблицы и история других дат исключены.\n'
                 'Вложения, общие бизнес-таблицы, ключи API, пароли и сессии исключены.\n'
                 'Это выгрузка для сверки аналитики, не резервная копия сервера. Новых запросов к маркетплейсу нет.\n'
                 'Данные, которые ещё не загружены в ИСК, в архив не добавляются.\n')

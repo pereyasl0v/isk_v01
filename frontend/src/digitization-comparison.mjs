@@ -86,20 +86,13 @@ export function calculateDigitizationPeriodMetrics(digi, costs = {}, settings = 
   const averageCogs = cogs !== null && number(salesQuantity) > 0 ? round(cogs / number(salesQuantity)) : null;
 
   const taxRate = settings.taxRate ?? 6;
-  const vatRate = settings.vatRate ?? 0;
-  const operationalExpenses = number(settings.operationalExpenses);
-  const operationalIncome = number(settings.operationalIncome);
-  const taxIncome = sales === null ? null : round(sales + compensationWithoutPoints - foreignCommission + operationalIncome);
-  const outgoingVat = taxIncome === null ? null : round(taxIncome * number(vatRate) / (100 + number(vatRate)));
-  const taxBase = taxIncome === null ? null : round(taxIncome - number(outgoingVat));
-  const taxes = taxBase === null ? null : round(number(outgoingVat) + taxBase * number(taxRate) / 100);
-  const cleanWithoutOps = cogs === null || sales === null || taxes === null ? null : round(
+  const taxBase = sales === null ? null : round(sales + compensationWithoutPoints - foreignCommission);
+  const taxes = taxBase === null ? null : round(taxBase * number(taxRate) / 100);
+  const cleanProfit = cogs === null || sales === null || taxes === null ? null : round(
     sales - logistics - advertising - storage - paidAcceptance - other - cogs - taxes - commission - acquiring - penalties
     + compensationWithPoints + compensationWithoutPoints
   );
-  const cleanProfit = cleanWithoutOps === null ? null : round(cleanWithoutOps - operationalExpenses);
   const margin = cleanProfit === null ? null : round(percent(cleanProfit, realization));
-  const marginWithoutOps = cleanWithoutOps === null ? null : round(percent(cleanWithoutOps, realization));
   const roi = cleanProfit === null || !number(cogs) ? null : round(percent(cleanProfit, cogs));
   const averageProfit = cleanProfit === null || !number(salesQuantity) ? null : round(cleanProfit / number(salesQuantity));
   const drr = round(percent(advertising, realization));
@@ -109,10 +102,10 @@ export function calculateDigitizationPeriodMetrics(digi, costs = {}, settings = 
   const averageLogistics = round(divide(logistics, salesQuantity));
 
   return {
-    cleanProfit, cleanWithoutOps, sales, salesQuantity, realization, orders, ordersQuantity,
+    cleanProfit, sales, salesQuantity, realization, orders, ordersQuantity,
     buyoutPercent: m.buyout_percent ?? null, logistics, advertising, storage, paidAcceptance,
-    other, cogs, operationalExpenses, taxes, taxBase, commission, acquiring, roi,
+    other, cogs, taxes, taxBase, commission, acquiring, roi,
     averageCogs, priceBefore, averageSale, drr, drrOrders, averageProfit, averageLogistics,
-    margin, marginWithoutOps, penalties, discount, compensationWithPoints, compensationWithoutPoints,
+    margin, penalties, discount, compensationWithPoints, compensationWithoutPoints,
   };
 }

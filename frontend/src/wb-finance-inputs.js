@@ -2,21 +2,19 @@ import {useEffect, useRef, useState} from 'react';
 
 // Import browser values once without replacing anything already saved on VPS.
 export function readWbLegacyInputs(accountId) {
- const keys=['isk:wb:costs:','isk:wb:daily-expenses:','isk:wb:usn-rate:'].map(k=>k+accountId);
+ const keys=['isk:wb:costs:','isk:wb:usn-rate:'].map(k=>k+accountId);
  const raw=keys.map(key=>{try{return localStorage.getItem(key)}catch{return null}});
- const body={costs:{},expenses:{}};
+ const body={costs:{}};
  const amount=value=>value!==''&&value!=null&&Number.isFinite(Number(value))&&Math.abs(Number(value))<=1e9;
  try{for(const [key,value] of Object.entries(JSON.parse(raw[0])||{}))
   if(/^\d{1,30}\|[^\x00-\x1f|]{0,100}\|[^\x00-\x1f|]{0,100}$/.test(key)&&amount(value)&&Number(value)>=0)body.costs[key]=Number(value);}catch{}
- try{for(const [key,value] of Object.entries(JSON.parse(raw[1])||{}))
-  if(/^\d{4}-\d{2}-\d{2}$/.test(key)&&amount(value))body.expenses[key]=Number(value);}catch{}
- if(amount(raw[2])&&Number(raw[2])>=0&&Number(raw[2])<=100)body.tax_rate=Number(raw[2]);
- return {keys,raw,body,exists:Object.keys(body.costs).length>0||Object.keys(body.expenses).length>0||body.tax_rate!=null};
+ if(amount(raw[1])&&Number(raw[1])>=0&&Number(raw[1])<=100)body.tax_rate=Number(raw[1]);
+ return {keys,raw,body,exists:Object.keys(body.costs).length>0||body.tax_rate!=null};
 }
 
 export function useWbFinanceInputs(accountId, api) {
  const path='/wb/accounts/'+accountId+'/finance-inputs';
- const [values,setValues]=useState({costs:{},expenses:{},tax_rate:6});
+ const [values,setValues]=useState({costs:{},tax_rate:6});
  const [drafts,setDrafts]=useState({});
  const [loaded,setLoaded]=useState(false);
  const [error,setError]=useState('');
@@ -47,11 +45,11 @@ export function useWbFinanceInputs(accountId, api) {
   if(!loaded||inFlight.current.has(id)||!(id in drafts))return;
   const raw=drafts[id];
   const value=raw===''&&kind==='costs'?null:Number(raw);
-  if(badInput||(raw===''&&kind==='tax_rate')||(value!==null&&(!Number.isFinite(value)||Math.abs(value)>1e9||kind!=='expenses'&&value<0||kind==='tax_rate'&&value>100))){
+  if(badInput||(raw===''&&kind==='tax_rate')||(value!==null&&(!Number.isFinite(value)||Math.abs(value)>1e9||value<0||kind==='tax_rate'&&value>100))){
    setError('Введите корректную сумму или ставку налога от 0 до 100%.');return;
   }
   const url=kind==='tax_rate'?path+'/tax-rate':path+'/'+kind+'/'+encodeURIComponent(key);
-  const body=kind==='costs'?{cost:value}:kind==='expenses'?{amount:value}:{rate:value};
+  const body=kind==='costs'?{cost:value}:{rate:value};
   inFlight.current.add(id);setPending(old=>({...old,[id]:true}));setError('');
   try{
    await api(url,body,'PUT');

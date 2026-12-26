@@ -50,7 +50,7 @@ export default function Digitization({state,digi,act,autoLoadComparisons=false})
  const settingsKey=`isk-digitization-settings-${client}`;
  const productCosts=useProductCosts(state.account_id,client);
  const {costs}=productCosts;
- const [settings,setSettings]=useState({taxRate:6,vatRate:0,operationalExpenses:0,operationalIncome:0});
+ const [settings,setSettings]=useState({taxRate:6});
  const periodEnd=digi?.effective_to||digi?.to;
  const comparisonRange=useMemo(()=>previousPeriodRange(digi?.since,periodEnd),[digi?.since,periodEnd]);
  const selectedPeriodDays=periodDays(digi?.since,periodEnd);
@@ -66,7 +66,7 @@ export default function Digitization({state,digi,act,autoLoadComparisons=false})
  };
 
  useEffect(()=>{
-  setSettings({...{taxRate:6,vatRate:0,operationalExpenses:0,operationalIncome:0},...localRead(settingsKey,{})});
+  setSettings({taxRate:localRead(settingsKey,{})?.taxRate??6});
  },[settingsKey]);
 
  useEffect(()=>{
@@ -163,7 +163,7 @@ export default function Digitization({state,digi,act,autoLoadComparisons=false})
  },[state?.client_id,state?.job?.running,comparisonRange?.from,comparisonRange?.to,digi?.at,showComparisons,autoLoadComparisons]);
 
  const saveSetting=(field,value)=>{
-  setSettings(prev=>{const next={...prev,[field]:n(value)};localStorage.setItem(settingsKey,JSON.stringify(next));return next});
+  setSettings(prev=>{const next={...prev,[field]:n(value)};localStorage.setItem(settingsKey,JSON.stringify({...localRead(settingsKey,{}),...next}));return next});
  };
 
  const m=digi?.metrics||{};
@@ -199,17 +199,12 @@ export default function Digitization({state,digi,act,autoLoadComparisons=false})
  const cogs=allSoldCosts?round(soldRows.reduce((sum,row)=>sum+n(row.sales_quantity)*saleUnitCost(row.sku),0)):null;
  const averageCogs=cogs!==null&&n(salesQty)>0?round(cogs/n(salesQty)):null;
 
- const taxIncome=sales===null?null:round(sales+compensationWithoutPoints-foreignCommission+n(settings.operationalIncome));
- const outgoingVat=taxIncome===null?null:round(taxIncome*n(settings.vatRate)/(100+n(settings.vatRate)));
- const taxBase=taxIncome===null?null:round(taxIncome-n(outgoingVat));
- const taxes=taxBase===null?null:round(n(outgoingVat)+taxBase*n(settings.taxRate)/100);
-
- const cleanWithoutOps=cogs===null||sales===null||taxes===null?null:round(
+ const taxBase=sales===null?null:round(sales+compensationWithoutPoints-foreignCommission);
+ const taxes=taxBase===null?null:round(taxBase*n(settings.taxRate)/100);
+ const cleanProfit=cogs===null||sales===null||taxes===null?null:round(
   sales-logistics-advertising-storage-paidAcceptance-other-cogs-taxes-commission-acquiring-penalties+compensationWithPoints+compensationWithoutPoints
  );
- const cleanProfit=cleanWithoutOps===null?null:round(cleanWithoutOps-n(settings.operationalExpenses));
  const margin=cleanProfit===null?null:round(percent(cleanProfit,realization));
- const marginWithoutOps=cleanWithoutOps===null?null:round(percent(cleanWithoutOps,realization));
  const roi=cleanProfit===null||!n(cogs)?null:round(percent(cleanProfit,cogs));
  const averageProfit=cleanProfit===null||!n(salesQty)?null:round(cleanProfit/n(salesQty));
  const drr=round(percent(advertising,realization));
@@ -291,7 +286,6 @@ export default function Digitization({state,digi,act,autoLoadComparisons=false})
 
   </>} metrics={<>
    <Metric label="Чистая прибыль/Марж-сть" value={cleanProfit} note={pct(margin)} icon={Boxes} comparison={compareMetric(cleanProfit,previousMetrics?.cleanProfit)} direction="higher"/>
-   <Metric label="Прибыль без опер. расх./Марж. без опер." value={cleanWithoutOps} note={pct(marginWithoutOps)} icon={Boxes} comparison={compareMetric(cleanWithoutOps,previousMetrics?.cleanWithoutOps)} direction="higher"/>
    <Metric label="Продажи" value={sales} note={count(salesQty)} comparison={compareMetric(sales,previousMetrics?.sales)} direction="higher"/>
    <Metric label="Реализация" value={realization} comparison={compareMetric(realization,previousMetrics?.realization)} direction="higher"/>
    <Metric label="Заказы" value={orders} note={count(ordersQty)} comparison={compareMetric(orders,previousMetrics?.orders)} direction="higher"/>
@@ -302,8 +296,7 @@ export default function Digitization({state,digi,act,autoLoadComparisons=false})
    <Metric label="Плат. приемка" value={paidAcceptance} note={pct(percent(paidAcceptance,realization))} comparison={compareMetric(paidAcceptance,previousMetrics?.paidAcceptance)} direction="lower"/>
    <Metric label="Прочие удержания" value={other} note={pct(percent(other,realization))} comparison={compareMetric(other,previousMetrics?.other)} direction="lower"/>
    <Metric label="Себестоимость продаж" value={cogs} note={cogs===null?`Заполните СС для ${missingProfitCosts} SKU`:pct(percent(cogs,realization))} icon={Calculator} comparison={compareMetric(cogs,previousMetrics?.cogs)} direction="lower"/>
-   <Metric label="Операционные расходы" value={settings.operationalExpenses} note={pct(percent(settings.operationalExpenses,realization))} comparison={compareMetric(settings.operationalExpenses,previousMetrics?.operationalExpenses)} direction="lower"/>
-   <Metric label="Налоги" value={taxes} note={pct(percent(taxes,realization))} icon={ReceiptText} comparison={compareMetric(taxes,previousMetrics?.taxes)} direction="lower"/>
+   <Metric label="Налог УСН" value={taxes} note={pct(percent(taxes,realization))} icon={ReceiptText} comparison={compareMetric(taxes,previousMetrics?.taxes)} direction="lower"/>
    <Metric label="Налоговая База" value={taxBase} comparison={compareMetric(taxBase,previousMetrics?.taxBase)} direction="higher"/>
    <Metric label="Номинальная комиссия" value={commission} note={pct(percent(commission,realization))} icon={ReceiptText} comparison={compareMetric(commission,previousMetrics?.commission)} direction="lower"/>
    <Metric label="Эквайринг" value={acquiring} note={pct(percent(acquiring,realization))} comparison={compareMetric(acquiring,previousMetrics?.acquiring)} direction="lower"/>
@@ -361,12 +354,9 @@ export default function Digitization({state,digi,act,autoLoadComparisons=false})
      </tr>;
     })}
    </tbody></table></ScrollTable>:<div className="empty"><Calculator size={34}/><h3>Нет товаров</h3><p>Сначала обновите товары и оцифровку.</p></div>}
-  </DigitizationSection>} expenses={<DigitizationSection title="Налоги и операционные расходы">
-   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+  </DigitizationSection>} expenses={<DigitizationSection title="Налоги">
+   <div className="max-w-xs">
     <label className="field">УСН, %<input type="number" min="0" step="0.01" value={settings.taxRate} onChange={e=>saveSetting('taxRate',e.target.value)}/></label>
-    <label className="field">НДС, %<input type="number" min="0" step="0.01" value={settings.vatRate} onChange={e=>saveSetting('vatRate',e.target.value)}/></label>
-    <label className="field">Операционные расходы, ₽<input type="number" min="0" step="0.01" value={settings.operationalExpenses} onChange={e=>saveSetting('operationalExpenses',e.target.value)}/></label>
-    <label className="field">Официальные опер. доходы, ₽<input type="number" min="0" step="0.01" value={settings.operationalIncome} onChange={e=>saveSetting('operationalIncome',e.target.value)}/></label>
    </div>
   </DigitizationSection>} operations={<DigitizationOperations title="Начисления Ozon по типам операций" rows={operations}/>}/>
  </ComparisonVisibilityContext.Provider>

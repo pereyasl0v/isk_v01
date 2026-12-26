@@ -121,6 +121,7 @@ class ProductDocumentsApiTests(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
             manifest = json.loads(archive.read('manifest.json'))
             self.assertEqual(manifest['history'], 'selected_period')
+            self.assertEqual(json.loads(archive.read('ui-context.json'))['finance_settings'], {'taxRate': 6})
             self.assertEqual(manifest['date_from'], '2026-12-01')
             self.assertEqual(manifest['tables']['digitization_days'], 2)
             self.assertEqual(manifest['tables']['digitization_periods'], 1)
@@ -138,7 +139,7 @@ class ProductDocumentsApiTests(unittest.TestCase):
                 tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
                 self.assertEqual(tables, {'digitization_days','digitization_periods','digitization_product_costs','export_context'})
 
-    def test_wb_dump_limits_daily_facts_costs_and_expenses_and_checks_ownership(self):
+    def test_wb_dump_limits_daily_facts_costs_excludes_expenses_and_checks_ownership(self):
         import io
         import json
         import zipfile
@@ -155,10 +156,10 @@ class ProductDocumentsApiTests(unittest.TestCase):
         response = self.client.post('/api/accounts/'+account['id']+'/analytics-export', headers=ORIGIN, json=body)
         self.assertEqual(response.status_code, 200)
         with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
-            self.assertEqual(json.loads(archive.read('manifest.json'))['tables']['wb_finance_inputs'], 3)
+            self.assertEqual(json.loads(archive.read('manifest.json'))['tables']['wb_finance_inputs'], 2)
             self.assertNotIn(b'AFTER_WB', archive.read('digitization_days.jsonl'))
             inputs = [json.loads(row)['input_key'] for row in archive.read('wb_finance_inputs.jsonl').splitlines()]
-            self.assertEqual(set(inputs), {'cost:99|0|123','expense:2026-12-01','tax_rate'})
+            self.assertEqual(set(inputs), {'cost:99|0|123','tax_rate'})
         seller = main.store.create_user('export-other', hash_password(SELLER_PASS), role='user')
         foreign = main.store.upsert_wb_account(seller['id'], 'FOREIGN',
             encrypt_wb_token('foreign-token', main.ENCRYPTION_KEY), seller_sid='foreign-seller')
