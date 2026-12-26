@@ -1,19 +1,24 @@
 """Readable account-scoped analytical database export; never a server backup."""
+import errno
 import json
+import logging
 import os
 import sqlite3
 import tempfile
 import zipfile
 from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from typing import Annotated
 
+from anyio import CancelScope
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, FiniteFloat, model_validator
-from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 Amount = Annotated[FiniteFloat, Field(ge=0, le=1_000_000_000)]
 
 
@@ -50,8 +55,22 @@ def referenced_costs(value, ozon_skus, wb_keys):
             referenced_costs(item, ozon_skus, wb_keys)
 
 
+def snapshot_selection(database, destination, selections):
+    # Keep the read lock only for the filtered SQL copy, never during decryption or ZIP.
+    with closing(sqlite3.connect(destination, uri=True, timeout=30)) as snapshot:
+        snapshot.execute('ATTACH DATABASE ? AS live', (database.as_uri() + '?mode=ro',))
+        with snapshot:
+            snapshot.execute('BEGIN')
+            for table, where, params in selections:
+                snapshot.execute(
+                    f'CREATE TABLE main."{table}" AS SELECT * FROM live."{table}" WHERE {where}',
+                    params,
+                )
+
+
 def build_export(store, account_id, marketplace, context):
-    directory = tempfile.TemporaryDirectory(prefix='isk-analytics-')
+    database = Path(store.path).resolve()
+    directory = tempfile.TemporaryDirectory(prefix='isk-analytics-', dir=database.parent)
     try:
         db_path = directory.name + '/database.sqlite3'
         archive_path = directory.name + '/analytics.zip'
@@ -66,8 +85,6 @@ def build_export(store, account_id, marketplace, context):
                     'excluded': ['API tokens and credentials', 'authentication and other users',
                                  'attachments and general business tables']}
         snapshot_path = directory.name + '/source.sqlite3'
-        with store.db() as live, closing(sqlite3.connect(snapshot_path)) as snapshot:
-            live.backup(snapshot)
         first, last = context['date_from'], context['date_to']
         ozon_skus, wb_keys = set(), set()
         available_days = set()
@@ -79,28 +96,20 @@ def build_export(store, account_id, marketplace, context):
             selections += [('digitization_product_costs', 'account_id=?', (account_id,))]
         else:
             selections += [('wb_finance_inputs', 'account_id=?', (account_id,))]
-        with closing(sqlite3.connect('file:'+snapshot_path+'?mode=ro', uri=True)) as source, closing(sqlite3.connect(db_path)) as target, zipfile.ZipFile(
+        snapshot_selection(database, snapshot_path, selections)
+        with closing(sqlite3.connect(snapshot_path)) as source, closing(sqlite3.connect(db_path)) as target, zipfile.ZipFile(
                 archive_path, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
-            # One read transaction: new syncs cannot mix different database moments.
-            source.execute('BEGIN')
-            for table, where, params in selections:
+            for table, _, _ in selections:
                 columns = [(row[1], row[2]) for row in source.execute('PRAGMA table_info('+table+')')
                            if row[1] != 'ciphertext']
                 names = [name for name, _ in columns]
                 quoted = ','.join('"'+name+'"' for name in names)
                 target.execute('CREATE TABLE "'+table+'" (' + ','.join('"'+name+'" '+kind for name, kind in columns) + ')')
-                cursor = source.execute('SELECT '+quoted+' FROM "'+table+'" WHERE '+where, params)
+                cursor = source.execute('SELECT '+quoted+' FROM "'+table+'"')
                 count = 0
                 with archive.open(table+'.jsonl', 'w') as stream:
                     for raw in cursor:
                         row = dict(zip(names, raw))
-                        for key in ('payload', 'products_payload'):
-                            if row.get(key) is not None:
-                                row[key] = store._decode_payload(row[key])
-                        if table in ('digitization_days', 'digitization_periods'):
-                            referenced_costs(row['payload'], ozon_skus, wb_keys)
-                        if table == 'digitization_days':
-                            available_days.add(row['day'])
                         if table == 'digitization_product_costs' and row['sku'] not in ozon_skus:
                             continue
                         if table == 'wb_finance_inputs':
@@ -108,6 +117,13 @@ def build_export(store, account_id, marketplace, context):
                             if not (key == 'tax_rate' or key.startswith('cost:') and key[5:] in wb_keys
                                     or key.startswith('expense:') and first <= key[8:] <= last):
                                 continue
+                        for key in ('payload', 'products_payload'):
+                            if row.get(key) is not None:
+                                row[key] = store._decode_payload(row[key])
+                        if table in ('digitization_days', 'digitization_periods'):
+                            referenced_costs(row['payload'], ozon_skus, wb_keys)
+                        if table == 'digitization_days':
+                            available_days.add(row['day'])
                         encoded = json.dumps(row, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
                         stream.write((encoded+'\n').encode('utf-8'))
                         values = [json.dumps(row[name], ensure_ascii=False, allow_nan=False) if name in ('payload','products_payload') and row[name] is not None else row[name] for name in names]
@@ -137,10 +153,24 @@ def build_export(store, account_id, marketplace, context):
                 'Это выгрузка для сверки аналитики, не резервная копия сервера. Новых запросов к маркетплейсу нет.\n'
                 'Данные, которые ещё не загружены в ИСК, в архив не добавляются.\n')
         os.remove(snapshot_path)
+        os.remove(db_path)
         return directory, archive_path
     except BaseException:
         directory.cleanup()
         raise
+
+
+class ExportResponse(FileResponse):
+    def __init__(self, directory, path, **kwargs):
+        self.directory = directory
+        super().__init__(path, **kwargs)
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            with CancelScope(shield=True):
+                await run_in_threadpool(self.directory.cleanup)
 
 
 @router.post('/api/accounts/{account_id}/analytics-export')
@@ -154,9 +184,19 @@ def export_analytics(account_id: str, body: ExportContext, request: Request):
         marketplace = 'wb'
     if not account or not account['connected']:
         raise HTTPException(404, 'Подключённый кабинет не найден.')
-    directory, path = build_export(main.store, account_id, marketplace,
-                                   body.model_dump(mode='json', exclude_none=True))
-    return FileResponse(path, media_type='application/zip',
+    try:
+        directory, path = build_export(main.store, account_id, marketplace,
+                                       body.model_dump(mode='json', exclude_none=True))
+    except Exception as exc:
+        code = getattr(exc, 'sqlite_errorcode', 0) & 255
+        reason = getattr(exc, 'sqlite_errorname', getattr(exc, 'errno', None))
+        logger.error('Analytics export failed: marketplace=%s error=%s code=%s',
+                     marketplace, type(exc).__name__, reason)
+        if code == sqlite3.SQLITE_FULL or getattr(exc, 'errno', None) in (errno.ENOSPC, getattr(errno, 'EDQUOT', -1)):
+            raise HTTPException(507, 'На сервере недостаточно места для архива. Сократите период выгрузки или освободите место.') from None
+        if code in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+            raise HTTPException(503, 'База данных занята. Повторите выгрузку через минуту.') from None
+        raise HTTPException(500, 'Не удалось сформировать архив. Подробности записаны в журнал сервера.') from None
+    return ExportResponse(directory, path, media_type='application/zip',
         filename='isk-'+marketplace+'-analytics-'+body.date_from.isoformat()+'_'+body.date_to.isoformat()+'.zip',
-        headers={'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff'},
-        background=BackgroundTask(directory.cleanup))
+        headers={'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff'})

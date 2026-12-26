@@ -169,6 +169,51 @@ class ProductDocumentsApiTests(unittest.TestCase):
         finally:
             anonymous.close()
 
+    def test_dump_large_unrelated_table_is_not_copied_for_either_marketplace(self):
+        import io
+        import zipfile
+        from backend import analytics_export
+        from backend.security import encrypt_wb_token
+
+        auth = self.client.get('/api/auth/me').json()
+        wb = main.store.upsert_wb_account(auth['user']['id'], 'WB',
+            encrypt_wb_token('test-token', main.ENCRYPTION_KEY), seller_sid='wb-large')
+        with main.store.db() as db:
+            db.execute('CREATE TABLE unrelated (data BLOB)')
+            db.execute('INSERT INTO unrelated VALUES (zeroblob(65 * 1024 * 1024))')
+        root = Path(self.temp.name).resolve()
+        self.assertGreater(Path(main.store.path).stat().st_size, 64 * 1024 * 1024)
+        snapshot = analytics_export.snapshot_selection
+
+        def check_snapshot(database, destination, selections):
+            snapshot(database, destination, selections)
+            self.assertEqual(Path(destination).parent.parent, root)
+            self.assertLess(Path(destination).stat().st_size, 1024 * 1024)
+
+        body = {'date_from':'2026-12-01', 'date_to':'2026-12-01'}
+        for account, scope in [(self.account['account_id'], self.scope), (wb['id'], 'wb:'+wb['id'])]:
+            main.store.save_digitization_days(scope, [('2026-12-01', {'marker':'SELECTED'})])
+            with patch.object(analytics_export, 'snapshot_selection', side_effect=check_snapshot) as copy:
+                response = self.client.post('/api/accounts/'+account+'/analytics-export', headers=ORIGIN, json=body)
+            self.assertEqual(response.status_code, 200)
+            copy.assert_called_once()
+            with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+                self.assertIn(b'SELECTED', archive.read('digitization_days.jsonl'))
+                self.assertIsNone(archive.testzip())
+            self.assertFalse(list(root.glob('isk-analytics-*')))
+
+    def test_dump_disk_full_returns_safe_detail_and_cleans_up(self):
+        import errno
+        path = '/api/accounts/'+self.account['account_id']+'/analytics-export'
+        body = {'date_from':'2026-12-01', 'date_to':'2026-12-01'}
+        with patch('backend.analytics_export.snapshot_selection', side_effect=OSError(errno.ENOSPC, 'private-path')):
+            with self.assertLogs('backend.analytics_export', level='ERROR') as logs:
+                response = self.client.post(path, headers=ORIGIN, json=body)
+        self.assertEqual(response.status_code, 507)
+        self.assertIn('недостаточно места', response.json()['detail'])
+        self.assertNotIn('private-path', response.text + str(logs.output))
+        self.assertFalse(list(Path(self.temp.name).glob('isk-analytics-*')))
+
     def test_analytics_dump_requires_dates_and_rejects_reversed_period(self):
         path = '/api/accounts/'+self.account['account_id']+'/analytics-export'
         self.assertEqual(self.client.post(path, headers=ORIGIN, json={}).status_code, 422)
