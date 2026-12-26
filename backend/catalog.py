@@ -174,7 +174,7 @@ def change_group(body: Edit, request: Request):
         current = groups.get(body.key, body.key)
         name = body.name.strip()
         if body.action == 'detach':
-            if body.key not in groups:
+            if body.key not in groups or list(groups.values()).count(current) < 2:
                 raise HTTPException(409, 'Карточка уже самостоятельная.')
             del groups[body.key]
             if current not in groups.values():
@@ -191,6 +191,8 @@ def change_group(body: Edit, request: Request):
             if sizes[current] > 1 or sizes[other] > 1:
                 raise HTTPException(409, 'Карточка уже связана. Сначала отвяжите её.')
             target = groups.get(body.key) or uuid4().hex
+            from .product_documents import merge_details
+            merge_details(store, db, user, data, target, (body.key, body.targets[0]))
             for key in (body.key, body.targets[0]):
                 groups[key] = target
             for old in (current, other):

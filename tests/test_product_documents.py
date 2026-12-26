@@ -137,6 +137,9 @@ class ProductDocumentsApiTests(unittest.TestCase):
         self.assertEqual(a['orders'], [7,None,None])
         self.assertEqual(b['sales'], [1,2,None])
         self.assertEqual((b['stock'], b['seller']), (7,20))
+        oz = '/api/catalog/'+self.account['account_id']+'/products/1'
+        self.client.put(oz+'/details', headers=ORIGIN, json={'description':'Ozon only'}).raise_for_status()
+        oz_doc = self.upload(self.client, 'test.pdf', b'Ozon file', oz+'/documents').json()['id']
         change = {'revision':0,'action':'merge','key':a['key'],'targets':[b['key']],'name':'Набор'}
         self.client.post('/api/catalog', headers=ORIGIN, json=change).raise_for_status()
         self.assertEqual(self.client.post('/api/catalog', headers=ORIGIN, json=change).status_code,409)
@@ -144,6 +147,18 @@ class ProductDocumentsApiTests(unittest.TestCase):
         merged = self.client.get(url).json()['cards']
         self.assertEqual(len({r['group'] for r in merged}),1)
         self.assertEqual({r['title'] for r in merged},{'Набор'})
+        details = self.client.get(path+'/details').json()
+        self.assertEqual(details, self.client.get(oz+'/details').json())
+        self.assertEqual(details['description'], 'Ozon only\n\nWB only')
+        self.assertEqual(len(details['documents']), 2)
+        self.assertEqual(self.client.get(path+'/documents/'+oz_doc).content, b'Ozon file')
+        self.assertEqual(self.client.get(oz+'/documents/'+doc).content, b'WB file')
+        self.client.put(path+'/details', headers=ORIGIN, json={'description':'Общее'}).raise_for_status()
+        self.assertEqual(self.client.get(oz+'/details').json()['description'], 'Общее')
+        shared = self.upload(self.client, 'new.pdf', b'Shared', path+'/documents').json()['id']
+        self.assertEqual(self.client.get(oz+'/documents/'+shared).content, b'Shared')
+        self.client.delete(oz+'/documents/'+shared, headers=ORIGIN).raise_for_status()
+        self.assertEqual(self.client.get(path+'/documents/'+shared).status_code, 404)
         self.client.post('/api/catalog', headers=ORIGIN, json={
             'revision':1,'action':'detach','key':b['key']}).raise_for_status()
         self.assertEqual(len({r['group'] for r in self.client.get(url).json()['cards']}), 2)

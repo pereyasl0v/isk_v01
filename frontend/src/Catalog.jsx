@@ -122,12 +122,10 @@ function ProductDialog({item,all,accounts,days,close,save,initialTab,mode,setMod
  const [title,setTitle]=useState(item.name.slice(0,240));
  const [query,setQuery]=useState('');
  const [selection,setSelection]=useState(null);
- const [source,setSource]=useState(item.cards[0].key);
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const unsaved=useRef(false);
  function leave(){return !busy&&(!unsaved.current||window.confirm('Закрыть без сохранения изменений заметки?'))}
  function dismiss(){if(leave())close()}
- const card=item.cards.find(c=>c.key===source)||item.cards[0];
  const complete=linked(item);
  const choices=useMemo(()=>linkChoices(item,all),[all,item]);
  const target=choices.find(g=>g.cards[0].key===selection);
@@ -193,12 +191,7 @@ function ProductDialog({item,all,accounts,days,close,save,initialTab,mode,setMod
        onClick={()=>commit(target?'merge':'rename')}>{target?'Объединить 2 карточки':renamed?'Сохранить название':'Оставить отдельным товаром'}</button>
     </div>}
    </>}
-   {tab==='Документы и заметки'&&<>
-    <label className="cat-field">Карточка для хранения<select value={card.key} onChange={e=>{if(leave()){unsaved.current=false;setSource(e.target.value)}}}>
-     {item.cards.map(c=><option key={c.key} value={c.key}>{accounts.get(c.account).display} · {c.offer_id||c.name}</option>)}
-    </select></label>
-    <ProductDetails key={card.key} embedded unsaved={unsaved} product={card} marketplace={card.market}/>
-   </>}
+   {tab==='Документы и заметки'&&<ProductDetails key={item.id} embedded unsaved={unsaved} product={item.cards[0]}/>}
    {error&&<p role="alert" className="notice">{error}</p>}
   </div>
  </dialog>;

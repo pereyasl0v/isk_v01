@@ -21,7 +21,7 @@ router = APIRouter()
 
 
 class ProductNote(BaseModel):
-    description: str = Field(max_length=4000)
+    description: str = Field(max_length=100000)
 
 
 def _store():
@@ -36,6 +36,7 @@ def _scope(request: Request, product_id: str):
     if not re.fullmatch(r"\d{1,30}", product_id):
         raise HTTPException(404, "Товар не найден.")
     auth = main.authenticated(request)
+    request.state.document_user = auth["user_id"]
     explicit = request.path_params.get('catalog_account')
     account_id = explicit or auth.get('active_account_id')
     if account_id and main.store.get_wb_account(account_id, auth['user_id']):
@@ -98,22 +99,85 @@ def _document_dict(row):
     return {"id": row[0], "name": row[1], "size": row[2], "added_at": row[3]}
 
 
+def _locations(request, db, scope, product_id):
+    """The authenticated card identifies a product. Never accept folder IDs from clients."""
+    from .catalog import workspace
+    user = request.state.document_user
+    _, data = workspace(_store(), db, user)
+    key = scope + ":" + product_id
+    group = data["groups"].get(key)
+    if not group:
+        return [(scope, product_id)]
+    return group_locations(user, data, group)
+
+
+def group_locations(user, data, group):
+    folders = [group, *data.get("folders", {}).get(group, [])]
+    shared = [("catalog:" + user, folder) for folder in folders]
+    members = [tuple(k.rsplit(":", 1)) for k, g in sorted(data["groups"].items()) if g == group]
+    return shared + members
+
+
+def description_for(store, db, locations):
+    texts = []
+    for location in locations:
+        row = db.execute("SELECT payload FROM product_notes WHERE client=? AND product_id=?", location).fetchone()
+        if row:
+            text = store._decode_payload(row[0]).get("description", "")
+            if location[0].startswith("catalog:"):
+                return text
+            if text and text not in texts:
+                texts.append(text)
+    return "\n\n".join(texts)
+
+
+def write_note(store, db, location, text):
+    db.execute(
+        """INSERT INTO product_notes(client,product_id,payload,updated_at)
+           VALUES(?,?,?,?) ON CONFLICT(client,product_id)
+           DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at""",
+        (*location, store._encode_payload({"description": text}), datetime.now(timezone.utc).isoformat()),
+    )
+
+
+def merge_details(store, db, user, data, target, keys):
+    # Keep ciphertext in its original folder so links and encryption context stay valid.
+    texts, folders = [], []
+    for key in keys:
+        old = data["groups"].get(key)
+        locations = group_locations(user, data, old) if old else [tuple(key.rsplit(":", 1))]
+        text = description_for(store, db, locations)
+        if text and text not in texts:
+            texts.append(text)
+        if old:
+            if old != target:
+                folders.append(old)
+            folders.extend(data.setdefault("folders", {}).pop(old, []))
+    if folders:
+        data.setdefault("folders", {})[target] = folders
+    write_note(store, db, ("catalog:" + user, target), "\n\n".join(texts))
+
+
+def _file_location(db, locations, document_id):
+    row = db.execute("SELECT client,product_id FROM product_documents WHERE id=?", (document_id,)).fetchone()
+    if row not in locations:
+        raise HTTPException(404, "Файл не найден.")
+    return row
+
+
 @router.get("/api/catalog/{catalog_account}/products/{product_id}/details")
 @router.get("/api/products/{product_id}/details")
 def get_product_details(product_id: str, request: Request):
     scope = _scope(request, product_id)
     store = _store()
     with store.db() as db:
-        row = db.execute(
-            "SELECT payload FROM product_notes WHERE client=? AND product_id=?",
-            (scope, product_id),
-        ).fetchone()
-        attachments = db.execute(
-            """SELECT id,filename,byte_size,added_at FROM product_documents
-               WHERE client=? AND product_id=? ORDER BY added_at DESC,id DESC""",
-            (scope, product_id),
-        ).fetchall()
-    description = store._decode_payload(row[0]).get("description", "") if row else ""
+        db.execute("BEGIN")
+        locations = _locations(request, db, scope, product_id)
+        description = description_for(store, db, locations)
+        attachments = [row for location in locations for row in db.execute(
+            "SELECT id,filename,byte_size,added_at FROM product_documents WHERE client=? AND product_id=?",
+            location)]
+        attachments.sort(key=lambda row: row[3], reverse=True)
     return {"description": description, "documents": [_document_dict(item) for item in attachments]}
 
 
@@ -122,15 +186,13 @@ def get_product_details(product_id: str, request: Request):
 def save_product_details(product_id: str, body: ProductNote, request: Request):
     scope = _scope(request, product_id)
     store = _store()
-    now = datetime.now(timezone.utc).isoformat()
-    payload = store._encode_payload({"description": body.description})
     with store.db() as db:
-        db.execute(
-            """INSERT INTO product_notes(client,product_id,payload,updated_at)
-               VALUES(?,?,?,?) ON CONFLICT(client,product_id)
-               DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at""",
-            (scope, product_id, payload, now),
-        )
+        db.execute("BEGIN IMMEDIATE")
+        locations = _locations(request, db, scope, product_id)
+        limit = max(10000, len(description_for(store, db, locations))) if len(locations) > 1 else 4000
+        if len(body.description) > limit:
+            raise HTTPException(422, f"Максимальная длина заметки — {limit} символов.")
+        write_note(store, db, locations[0], body.description)
     return {"description": body.description, "saved": True}
 
 
@@ -155,13 +217,15 @@ async def upload_product_document(product_id: str, request: Request):
 
     store = _store()
     document_id = uuid.uuid4().hex
-    encrypted = _encrypt_file(bytes(content), store.encryption_key, scope, product_id, document_id)
     created = datetime.now(timezone.utc).isoformat()
     with store.db() as db:
-        count = db.execute(
-            "SELECT COUNT(*) FROM product_documents WHERE client=? AND product_id=?",
-            (scope, product_id),
-        ).fetchone()[0]
+        db.execute("BEGIN IMMEDIATE")
+        locations = _locations(request, db, scope, product_id)
+        scope, product_id = locations[0]
+        encrypted = _encrypt_file(bytes(content), store.encryption_key, scope, product_id, document_id)
+        count = sum(db.execute(
+            "SELECT COUNT(*) FROM product_documents WHERE client=? AND product_id=?", location
+        ).fetchone()[0] for location in locations)
         if count >= MAX_FILES_PER_PRODUCT:
             raise HTTPException(409, "На один товар можно прикрепить максимум 40 файлов.")
         db.execute(
@@ -178,6 +242,8 @@ def download_product_document(product_id: str, document_id: str, request: Reques
     scope = _scope(request, product_id)
     store = _store()
     with store.db() as db:
+        db.execute("BEGIN")
+        scope, product_id = _file_location(db, _locations(request, db, scope, product_id), document_id)
         row = db.execute(
             """SELECT filename,ciphertext FROM product_documents
                WHERE id=? AND client=? AND product_id=?""",
@@ -202,6 +268,8 @@ def delete_product_document(product_id: str, document_id: str, request: Request)
     scope = _scope(request, product_id)
     store = _store()
     with store.db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        scope, product_id = _file_location(db, _locations(request, db, scope, product_id), document_id)
         result = db.execute(
             "DELETE FROM product_documents WHERE id=? AND client=? AND product_id=?",
             (document_id, scope, product_id),

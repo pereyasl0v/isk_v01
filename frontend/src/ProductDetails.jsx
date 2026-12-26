@@ -19,9 +19,11 @@ export default function ProductDetails({product,onClose,marketplace="ozon",embed
  const fileInput=useRef(null);
  const closeButton=useRef(null);
  const [loading,setLoading]=useState(true);
+ const [ready,setReady]=useState(false);
  const [busy,setBusy]=useState(false);
  const [description,setDescription]=useState('');
  const [savedDescription,setSavedDescription]=useState('');
+ const limit=embedded&&product.group!==product.key?Math.max(10000,savedDescription.length):4000;
  const [documents,setDocuments]=useState([]);
  const [error,setError]=useState('');
  const [message,setMessage]=useState('');
@@ -40,12 +42,13 @@ export default function ProductDetails({product,onClose,marketplace="ozon",embed
 
  useEffect(()=>{
   let active=true;
-  setLoading(true);
+  setLoading(true);setReady(false);
   setError('');
   fetch(path+'/details',{credentials:'same-origin'})
    .then(jsonResponse)
    .then(data=>{
     if(!active)return;
+    setReady(true);
     setDescription(data.description||'');
     setSavedDescription(data.description||'');
     setDocuments(data.documents||[]);
@@ -111,13 +114,13 @@ export default function ProductDetails({product,onClose,marketplace="ozon",embed
  }
 
  const editor=<>
-   {loading?<div className="product-modal-loading" role="status"><span className="modern-loader-ring" aria-hidden="true"/>Загружаем карточку товара…</div>:<>
+   {loading?<div className="product-modal-loading" role="status"><span className="modern-loader-ring" aria-hidden="true"/>Загружаем карточку товара…</div>:ready&&<>
     <div className="product-modal-section">
-     <div className="product-modal-section-head"><h3>Описание и заметки</h3><span>{description.length}/4000</span></div>
+     <div className="product-modal-section-head"><h3>Описание и заметки</h3>{description.length>=limit-300&&<span>{description.length}/{limit}</span>}</div>
      <textarea
       aria-label="Описание и заметки по товару"
       rows={4}
-      maxLength={4000}
+      maxLength={limit}
       placeholder="Добавьте описание товара или важную информацию…"
       value={description}
       disabled={busy}
