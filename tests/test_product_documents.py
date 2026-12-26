@@ -76,6 +76,58 @@ class ProductDocumentsApiTests(unittest.TestCase):
             },
         )
 
+    def test_shared_catalog_keeps_sources_separate_and_links_persistent(self):
+        from backend.security import encrypt_wb_token
+        user = self.client.get('/api/auth/me').json()['user']['id']
+        wb = main.store.upsert_wb_account(user, 'WB', encrypt_wb_token('token', main.ENCRYPTION_KEY),
+                                          seller_sid='wb-test-seller')['id']
+        scope = 'wb:' + wb
+        main.store.save(scope, 'wb_stocks', {
+            'catalog': [{'id': '1', 'name': 'Пробный товар'}],
+            'rows': [{'nmId': '1', 'quantity': 7, 'model': 'FBW'},
+                     {'nmId': '1', 'quantity': 20, 'model': 'FBS'}]})
+        days = ['2025-01-01', '2025-01-02', '2025-01-03']
+        url = '/api/catalog?date_from='+days[0]+'&date_to='+days[2]
+        main.store.save(scope, 'wb_activity', {'days': [{'date': day} for day in days[:2]],
+            'by_item': [{'date': day, 'nmId': '1', 'orders': 4, 'sales': 3, 'returns': 1}
+                        for day in days[:2]]})
+        main.store.save_digitization_day(scope, days[0], {'reports': [{'detail': True}],
+            'items': [{'nmId': '1', 'quantity': 2}, {'nmId': '1', 'quantity': -1}]})
+        main.store.save_digitization_day(self.scope, days[0], {
+            'accrual_rows': [{'type_name':'SaleCommission','sku':100,'seller_price':50,
+                              'amount':-20,'quantity':3}]})
+        main.store.save(self.scope, 'sales_analytics', {'rows':[{'date':days[0],'ordered_units':7}],
+            'by_sku':[{'date':days[0],'sku':'100','ordered_units':7}]})
+        path = '/api/catalog/'+wb+'/products/1'
+        self.client.put(path+'/details', headers=ORIGIN, json={'description':'WB only'}).raise_for_status()
+        doc = self.upload(self.client, 'test.pdf', b'WB file', path+'/documents').json()['id']
+        self.assertEqual(self.client.get('/api/products/1/details').json()['description'], '')
+        rows = {r['market']:r for r in self.client.get(url).json()['cards']}
+        a,b = rows['ozon'], rows['wb']
+        self.assertNotEqual(a['group'], b['group'])
+        self.assertEqual(a['sales'], [3,None,None])
+        self.assertEqual(a['orders'], [7,None,None])
+        self.assertEqual(b['sales'], [1,2,None])
+        self.assertEqual((b['stock'], b['seller']), (7,20))
+        change = {'revision':0,'action':'merge','key':a['key'],'targets':[b['key']],'name':'Набор'}
+        self.client.post('/api/catalog', headers=ORIGIN, json=change).raise_for_status()
+        self.assertEqual(self.client.post('/api/catalog', headers=ORIGIN, json=change).status_code,409)
+        main.store = Store(main.store.path, encryption_key=main.ENCRYPTION_KEY)
+        merged = self.client.get(url).json()['cards']
+        self.assertEqual(len({r['group'] for r in merged}),1)
+        self.assertEqual({r['title'] for r in merged},{'Набор'})
+        self.client.post('/api/catalog', headers=ORIGIN, json={
+            'revision':1,'action':'detach','key':b['key']}).raise_for_status()
+        self.assertEqual(len({r['group'] for r in self.client.get(url).json()['cards']}), 2)
+        self.assertEqual(self.client.get(path+'/details').json()['description'],'WB only')
+        self.assertEqual(self.client.get(path+'/documents/'+doc).content,b'WB file')
+        main.store.create_user('other',hash_password(SELLER_PASS))
+        with TestClient(main.app) as other:
+            self.login(other,'other',SELLER_PASS)
+            self.assertEqual(other.get(url).json()['cards'],[])
+            self.assertEqual(other.get(path+'/details').status_code,404)
+            self.assertEqual(other.post('/api/catalog',headers=ORIGIN,json=change).status_code,404)
+
     def test_wb_catalogue_notes_and_files_are_separate_from_same_ozon_id(self):
         from backend.security import encrypt_wb_token
         self.client.put('/api/products/1/details', headers=ORIGIN, json={'description':'Ozon only'}).raise_for_status()

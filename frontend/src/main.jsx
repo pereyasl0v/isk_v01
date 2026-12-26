@@ -21,7 +21,7 @@ import Replenishment from './Replenishment';
 import MarketPage from './market';
 import PurchaseShipments from './market/PurchaseShipments';
 import DigitizationCached from './DigitizationCached';
-import ProductCatalogView from './ProductCatalogView';
+import Catalog from './Catalog';
 import BarcodeGenerator from './BarcodeGenerator';
 import OverviewHeader from './OverviewHeader';
 import WbAnalytics from './WbAnalytics';
@@ -281,10 +281,6 @@ function SalesHistoryChart({data,state,act,inv,period,setPeriod,chartWindow,sku,
     </div>}
   </>}
  </section>
-}
-function ProductCatalog(){
- const {inv,me}=useApp();
- return <ProductCatalogView products={inv?.products||[]} accountId={me?.active_account_id} Table={Table} Filter={Filter}/>;
 }
 function TransitStocks(){
  const {inv}=useApp();
@@ -667,10 +663,11 @@ function AdminUsers(){
  </div>
 }
 const ozonNav=[
- ['/','Обзор',LayoutDashboard],['/products','Товары',Package],['/digitization','Оцифровка',BarChart3],
+ ['/','Обзор',LayoutDashboard],['/digitization','Оцифровка',BarChart3],
  ['/stocks','Остатки Ozon',Warehouse],['/replenishment','Прогноз пополнения',Calculator],
 ];
 const sharedNav=[
+ ['/products','Товары',Package],
  ['/barcodes','Штрихкоды',Barcode],['/market-calculator','Расчёты',Calculator],
  ['/purchase-shipments','Поставки',Truck],['/expenses','Расходы',ReceiptText],['/connection','Мои кабинеты',Plug],
 ];
@@ -724,7 +721,7 @@ function RequireOzon({children}){
  const {me}=useApp();
  const location=useLocation();
  const wb=selectedCabinet(me)?.marketplace==='wb';
- const routes={'/':'/wb/overview','/digitization':'/wb/finance','/stocks':'/wb/stocks','/replenishment':'/wb/forecast','/products':'/wb/products'};
+ const routes={'/':'/wb/overview','/digitization':'/wb/finance','/stocks':'/wb/stocks','/replenishment':'/wb/forecast'};
  return ozonCabinetId(me)?children:<Navigate to={wb?(routes[location.pathname]||'/wb/overview'):'/connection'} replace/>;
 }
 function App(){
@@ -880,7 +877,6 @@ function App(){
  const marketplaceNav=ozonId?[['Ozon',ozonNav]]:wbId?
   [['Wildberries',[
     ['/wb/overview','Обзор',LayoutDashboard],
-    ['/wb/products','Товары',Package],
     ['/wb/finance','Оцифровка',BarChart3],
     ['/wb/stocks','Остатки',Warehouse],
     ['/wb/forecast','Прогноз пополнения',Truck],
@@ -920,9 +916,9 @@ function App(){
      )}{state?.job.error&&<Notice>{state.job.error}</Notice>}
     <Routes>
      <Route path="/connection" element={<Connection/>}/>
-     {['overview','products','finance','stocks','forecast'].map(section=><Route key={section} path={'/wb/'+section}
+     {['overview','finance','stocks','forecast'].map(section=><Route key={section} path={'/wb/'+section}
       element={wbId?<WbAnalytics key={wbId+section} section={section} accountId={wbId} analytics={starting?{...wbAnalytics,busy:true}:wbAnalytics} api={api} Table={Table} Card={Card} Filter={Filter} SalesChart={SalesHistoryChart}/>
-       :<Navigate to={ozonId?({overview:"/",finance:"/digitization",stocks:"/stocks",forecast:"/replenishment",products:"/products"}[section]):"/connection"} replace/>}/>)}
+       :<Navigate to={ozonId?({overview:"/",finance:"/digitization",stocks:"/stocks",forecast:"/replenishment"}[section]):"/connection"} replace/>}/>)}
      <Route path="/wb/slot-alerts" element={<Navigate to={wbId?"/wb/overview":ozonId?"/":"/connection"} replace/>}/>
      <Route path="/admin/users" element={me.user.role==='admin'?<AdminUsers/>:<Navigate to="/" replace/>}/>
      <Route path="/" element={<RequireOzon><Overview key={me.active_account_id}/></RequireOzon>}/>
@@ -933,7 +929,10 @@ function App(){
      <Route path="/purchase-shipments" element={<PurchaseShipments/>}/>
      <Route path="/purchase-shipments/:shipmentId" element={<PurchaseShipments/>}/>
      <Route path="/purchase-shipments/:shipmentId/edit" element={<PurchaseShipments editing/>}/>
-     <Route path="/products" element={<RequireOzon><ProductCatalog/></RequireOzon>}/>
+     <Route path="/wb/products" element={<Navigate to="/products" replace/>}/>
+     <Route path="/products" element={<Catalog key={me.user.id||me.user.username} api={api}
+      updated={inv?.at+'|'+wbAnalytics.data?.stocks?.at+'|'+wbAnalytics.data?.activity?.at+'|'+digi?.at}
+      refreshing={refreshing}/>}/>
      <Route path="/in-transit" element={<RequireOzon><TransitStocks key={me.active_account_id}/></RequireOzon>}/>
      <Route path="/stocks" element={<RequireOzon><Stocks/></RequireOzon>}/>
      <Route path="/history" element={<Navigate to="/" replace/>}/>

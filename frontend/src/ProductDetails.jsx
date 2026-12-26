@@ -13,9 +13,9 @@ async function jsonResponse(response){
  return data;
 }
 
-export default function ProductDetails({product,onClose,marketplace="ozon"}){
+export default function ProductDetails({product,onClose,marketplace="ozon",embedded=false,unsaved}){
  const productId=String(product.id);
- const path='/api/products/'+encodeURIComponent(productId);
+ const path=(embedded?'/api/catalog/'+encodeURIComponent(product.account):'/api')+'/products/'+encodeURIComponent(productId);
  const fileInput=useRef(null);
  const closeButton=useRef(null);
  const [loading,setLoading]=useState(true);
@@ -27,11 +27,16 @@ export default function ProductDetails({product,onClose,marketplace="ozon"}){
  const [message,setMessage]=useState('');
 
  useEffect(()=>{
+  if(unsaved)unsaved.current=description!==savedDescription;
+ },[description,savedDescription,unsaved]);
+
+ useEffect(()=>{
+  if(embedded)return;
   const onKeyDown=event=>{if(event.key==='Escape')onClose()};
   document.addEventListener('keydown',onKeyDown);
   closeButton.current?.focus();
   return()=>document.removeEventListener('keydown',onKeyDown);
- },[onClose]);
+ },[onClose,embedded]);
 
  useEffect(()=>{
   let active=true;
@@ -105,19 +110,7 @@ export default function ProductDetails({product,onClose,marketplace="ozon"}){
   finally{setBusy(false)}
  }
 
- return <div className="product-modal-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)onClose()}}>
-  <section className="product-modal" role="dialog" aria-modal="true" aria-labelledby="product-dialog-title">
-   <div className="product-modal-heading">
-    <div>
-     <span className="product-modal-eyebrow">Карточка товара</span>
-     <h2 id="product-dialog-title">{product.name||'Товар'}</h2>
-    </div>
-    <button ref={closeButton} className="product-modal-close" type="button" aria-label="Закрыть карточку" onClick={onClose}><X size={19}/></button>
-   </div>
-   <div className="product-modal-meta">
-    <span>Артикул: <strong>{product.offer_id||'—'}</strong></span>
-    <span>{marketplace==="wb"?"Артикул WB":"Код Ozon"}: <strong>{product.id}</strong></span>
-   </div>
+ const editor=<>
    {loading?<div className="product-modal-loading" role="status"><span className="modern-loader-ring" aria-hidden="true"/>Загружаем карточку товара…</div>:<>
     <div className="product-modal-section">
      <div className="product-modal-section-head"><h3>Описание и заметки</h3><span>{description.length}/4000</span></div>
@@ -165,6 +158,22 @@ export default function ProductDetails({product,onClose,marketplace="ozon"}){
    </>}
    {error&&<div className="product-modal-error" role="alert">{error}</div>}
    {message&&<div className="product-modal-success" role="status">{message}</div>}
+ </>;
+ if(embedded)return editor;
+ return <div className="product-modal-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)onClose()}}>
+  <section className="product-modal" role="dialog" aria-modal="true" aria-labelledby="product-dialog-title">
+   <div className="product-modal-heading">
+    <div>
+     <span className="product-modal-eyebrow">Карточка товара</span>
+     <h2 id="product-dialog-title">{product.name||'Товар'}</h2>
+    </div>
+    <button ref={closeButton} className="product-modal-close" type="button" aria-label="Закрыть карточку" onClick={onClose}><X size={19}/></button>
+   </div>
+   <div className="product-modal-meta">
+    <span>Артикул: <strong>{product.offer_id||'—'}</strong></span>
+    <span>{marketplace==="wb"?"Артикул WB":"Код Ozon"}: <strong>{product.id}</strong></span>
+   </div>
+   {editor}
   </section>
  </div>;
 }

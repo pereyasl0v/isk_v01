@@ -165,6 +165,9 @@ class Store:
                 source_sha256 TEXT NOT NULL UNIQUE, imported_at TEXT NOT NULL,
                 counts_json TEXT NOT NULL,
                 FOREIGN KEY(account_id) REFERENCES ozon_accounts(id) ON DELETE CASCADE)''')
+            c.execute('''CREATE TABLE IF NOT EXISTS catalog_links (
+                user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                revision INTEGER NOT NULL, payload TEXT NOT NULL)''')
             c.execute('''CREATE TABLE IF NOT EXISTS product_notes (
                 client TEXT NOT NULL, product_id TEXT NOT NULL,
                 payload TEXT NOT NULL, updated_at TEXT NOT NULL,

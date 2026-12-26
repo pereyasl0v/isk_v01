@@ -36,7 +36,8 @@ def _scope(request: Request, product_id: str):
     if not re.fullmatch(r"\d{1,30}", product_id):
         raise HTTPException(404, "Товар не найден.")
     auth = main.authenticated(request)
-    account_id = auth.get('active_account_id')
+    explicit = request.path_params.get('catalog_account')
+    account_id = explicit or auth.get('active_account_id')
     if account_id and main.store.get_wb_account(account_id, auth['user_id']):
         main.connected_wb_account(request, account_id)
         scope = 'wb:' + account_id
@@ -50,9 +51,15 @@ def _scope(request: Request, product_id: str):
         if product_id not in known:
             raise HTTPException(404, "Товар не найден в текущем кабинете.")
         return scope
-    scope = main.current(request)["client"]
+    if explicit:
+        account = main.store.get_ozon_account(explicit, auth['user_id'])
+        if not account or not account['connected']:
+            raise HTTPException(404, 'Кабинет не найден.')
+        scope = 'account:' + explicit
+    else:
+        scope = main.current(request)["client"]
     inventory = main.store.latest(scope, "inventory") or {}
-    if not any(str(product.get("id")) == product_id for product in inventory.get("products", [])):
+    if not any(str(product.get("id") or product.get("product_id")) == product_id for product in inventory.get("products", [])):
         raise HTTPException(404, "Товар не найден в текущем кабинете.")
     return scope
 
@@ -91,6 +98,7 @@ def _document_dict(row):
     return {"id": row[0], "name": row[1], "size": row[2], "added_at": row[3]}
 
 
+@router.get("/api/catalog/{catalog_account}/products/{product_id}/details")
 @router.get("/api/products/{product_id}/details")
 def get_product_details(product_id: str, request: Request):
     scope = _scope(request, product_id)
@@ -109,6 +117,7 @@ def get_product_details(product_id: str, request: Request):
     return {"description": description, "documents": [_document_dict(item) for item in attachments]}
 
 
+@router.put("/api/catalog/{catalog_account}/products/{product_id}/details")
 @router.put("/api/products/{product_id}/details")
 def save_product_details(product_id: str, body: ProductNote, request: Request):
     scope = _scope(request, product_id)
@@ -125,6 +134,7 @@ def save_product_details(product_id: str, body: ProductNote, request: Request):
     return {"description": body.description, "saved": True}
 
 
+@router.post("/api/catalog/{catalog_account}/products/{product_id}/documents", status_code=201)
 @router.post("/api/products/{product_id}/documents", status_code=201)
 async def upload_product_document(product_id: str, request: Request):
     scope = _scope(request, product_id)
@@ -162,6 +172,7 @@ async def upload_product_document(product_id: str, request: Request):
     return {"id": document_id, "name": name, "size": len(content), "added_at": created}
 
 
+@router.get("/api/catalog/{catalog_account}/products/{product_id}/documents/{document_id}")
 @router.get("/api/products/{product_id}/documents/{document_id}")
 def download_product_document(product_id: str, document_id: str, request: Request):
     scope = _scope(request, product_id)
@@ -185,6 +196,7 @@ def download_product_document(product_id: str, document_id: str, request: Reques
     )
 
 
+@router.delete("/api/catalog/{catalog_account}/products/{product_id}/documents/{document_id}")
 @router.delete("/api/products/{product_id}/documents/{document_id}")
 def delete_product_document(product_id: str, document_id: str, request: Request):
     scope = _scope(request, product_id)

@@ -1,0 +1,62 @@
+export const marketNames={ozon:'Ozon',wb:'WB'};
+const fmt=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
+export const num=n=>n==null?'—':fmt.format(n);
+export const shortDate=iso=>iso.slice(5).split('-').reverse().join('.');
+export function closedRange(days,now=new Date()){
+ const moscow=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow'}).format(now);
+ const shift=n=>new Date(Date.parse(moscow)-n*86400000).toISOString().slice(0,10);
+ return {from:shift(days),to:shift(1)};
+}
+const normalize=value=>String(value??'').toLowerCase().replaceAll('ё','е').replace(/[^a-zа-я0-9]+/g,' ').trim();
+const terms=value=>new Set(normalize(value).split(' ').filter(x=>x.length>1));
+export function match(a,b){
+ let score=0;
+ for(const x of a.cards)for(const y of b.cards){
+  if(x.barcodes?.some(code=>code&&y.barcodes?.some(v=>String(v)===String(code))))return 3;
+  if(normalize(x.offer_id)&&normalize(x.offer_id)===normalize(y.offer_id))score=2;
+  const left=terms(x.name),right=terms(y.name);
+  const overlap=[...left].filter(word=>right.has(word)).length;
+  if(normalize(x.name)===normalize(y.name)||(overlap>=2&&overlap/Math.min(left.size,right.size)>=0.75))score=Math.max(score,1);
+ }
+ return score;
+}
+export function groups(cards){
+ const map=new Map();
+ for(const card of cards){
+  if(!map.has(card.group))map.set(card.group,{id:card.group,name:card.title||card.name,cards:[]});
+  map.get(card.group).cards.push(card);
+ }
+ return [...map.values()].map(item=>({...item,search:normalize([item.name,...item.cards.flatMap(c=>
+  [c.name,c.sku,c.offer_id,c.id,...(c.barcodes||[])])].join(' '))}));
+}
+export const found=(item,query)=>normalize(query).split(' ').every(word=>item.search.includes(word));
+const sum=items=>items.length&&items.every(n=>n!=null)?items.reduce((a,b)=>a+b,0):null;
+function series(cards,field){
+ return cards[0][field].map((_,i)=>sum(cards.map(c=>c[field][i])));
+}
+function stats(points){
+ const known=points.filter(v=>v!=null);
+ const total=sum(known);
+ return {total,count:known.length,rate:known.length?total/known.length:null};
+}
+export function metrics(cards){
+ const sales=series(cards,'sales'),orders=series(cards,'orders');
+ const sold=stats(sales),ordered=stats(orders);
+ const stock=sum(cards.map(c=>c.stock));
+ const channels={};
+ for(const market of Object.keys(marketNames)){
+  const subset=cards.filter(c=>c.market===market);
+  if(!subset.length)continue;
+  const points=series(subset,'sales');
+  // Contributions in the list share the denominator of total sales.
+  const rate=stats(points.map((v,i)=>sales[i]==null?null:v)).rate;
+  channels[market]={points,rate};
+ }
+ return {sales,orders,sold,ordered,channels,stock,rate:sold.rate,
+  ozon:channels.ozon?.rate??null,wb:channels.wb?.rate??null,
+  cover:stock!=null&&sold.rate>0?Math.floor(stock/sold.rate):null};
+}
+export function productLink(card){
+ if(card.market==='wb')return 'https://www.wildberries.ru/catalog/'+encodeURIComponent(card.id)+'/detail.aspx';
+ return card.sku?'https://www.ozon.ru/product/'+encodeURIComponent(card.sku)+'/':null;
+}
