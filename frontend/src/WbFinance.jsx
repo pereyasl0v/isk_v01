@@ -15,18 +15,15 @@ const dateLabel=value=>value?.split('-').reverse().join('.');
 export default function WbFinance({data:snapshot,accountId,api,Table,exportPeriod}){
  const inputs=useWbFinanceInputs(accountId,api);
  const {costs,expenses:expenseMap,tax_rate:taxRate}=inputs.values;
- const [day,setDay]=useState('');
  const [expenseDay,setExpenseDay]=useState('');
- useEffect(()=>{setDay('');setExpenseDay('')},[snapshot?.start,snapshot?.end]);
+ useEffect(()=>{setExpenseDay('')},[snapshot?.start,snapshot?.end]);
  if(!snapshot)return <><p className="notice">Читаем ежедневные отчёты из внутренней базы…</p><AnalyticsExport accountId={accountId} context={{date_from:exportPeriod?.from,date_to:exportPeriod?.to}}/></>;
  const dates=[];
  for(let t=Date.parse(snapshot.start);t<=Date.parse(snapshot.end);t+=86400000)dates.push(new Date(t).toISOString().slice(0,10));
- const selected=day?snapshot.days?.[day]:snapshot;
- const reports=selected?.reports||[];
- const items=selected?.items||[];
- const totals=selected?.totals||{};
- const expenseDates=day?[day]:dates;
- const expenses=expenseDates.reduce((sum,date)=>sum+Number(expenseMap[date]||0),0);
+ const reports=snapshot.reports||[];
+ const items=snapshot.items||[];
+ const totals=snapshot.totals||{};
+ const expenses=dates.reduce((sum,date)=>sum+Number(expenseMap[date]||0),0);
  const complete=reports.length>0&&reports.every(report=>report.detail);
  const covered=inputs.loaded&&complete&&items.every(row=>costs[costKey(row)]!=null);
  const cogs=covered?items.reduce((sum,row)=>sum+row.quantity*costs[costKey(row)],0):null;
@@ -34,7 +31,7 @@ export default function WbFinance({data:snapshot,accountId,api,Table,exportPerio
  const tax=inputs.loaded&&Number.isFinite(realized)?Math.round(Math.max(0,realized)*taxRate)/100:null;
  const profit=covered&&tax!=null?Math.round((totals.payable-cogs-tax-expenses)*100)/100:null;
  const reportedDays=new Set(reports.map(row=>row.start));
- const periodComplete=reportedDays.size===expenseDates.length;
+ const periodComplete=reportedDays.size===dates.length;
  const metrics=[
   {label:periodComplete?'Чистая прибыль / Маржинальность':'Чистая прибыль (предварительно)',value:profit,
    note:realized&&profit!=null?number(profit/realized*100)+'%':undefined,icon:Boxes},
@@ -56,17 +53,13 @@ export default function WbFinance({data:snapshot,accountId,api,Table,exportPerio
    onBlur={event=>inputs.save(kind,key,event.target.validity.badInput)}
    onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();inputs.save(kind,key,event.currentTarget.validity.badInput)}}}/>;
  }
- const editingDay=expenseDay||day||dates.at(-1)||'';
+ const editingDay=(dates.includes(expenseDay)?expenseDay:dates.at(-1))||'';
  return <><DigitizationLayout header={<>
-  <label className="field digitization-day-filter">Показать прибыль<select value={day} onChange={event=>setDay(event.target.value)}>
-   <option value="">За весь период</option>
-   {dates.map(date=><option key={date} value={date}>{dateLabel(date)}{snapshot.days?.[date]?.reports?.length?'':' · нет отчёта'}</option>)}
-  </select></label>
   {inputs.error&&<p className="notice" role="alert">{inputs.error} {!inputs.loaded&&<button type="button" onClick={inputs.retry}>Повторить</button>}</p>}
   {!inputs.loaded&&!inputs.error&&<p className="muted" role="status">Читаем себестоимость и расходы из базы…</p>}
   {Object.keys(inputs.pending).length>0&&<p className="muted" role="status">Сохраняем в базе…</p>}
   {!reports.length?<p className="notice">WB пока не опубликовал ежедневные отчёты за выбранные даты. Это не означает, что продаж или расходов не было.</p>
-   :!periodComplete&&<p className="notice">Отчёты опубликованы за {reportedDays.size} из {expenseDates.length} дн. Прибыль предварительная.</p>}
+   :!periodComplete&&<p className="notice">Отчёты опубликованы за {reportedDays.size} из {dates.length} дн. Прибыль предварительная.</p>}
   {complete&&!covered&&inputs.loaded&&<p className="notice">Для расчёта чистой прибыли укажите себестоимость проданных или возвращённых товаров.</p>}
   {reports.length>0&&!complete&&<p className="notice">По части отчётов ещё нет полной детализации WB.</p>}
  </>} metrics={reports.length>0&&metrics.map(metric=><Metric key={metric.label} {...metric}/>)}
@@ -89,5 +82,5 @@ export default function WbFinance({data:snapshot,accountId,api,Table,exportPerio
   <p className="muted mt-2">Расходы вне WB за выбранный период: {inputs.loaded?money(expenses):'—'}. Суммы сохраняются по датам и кабинетам.</p>
   <p className="muted mt-2">Оценка УСН по реализации WB до удержаний, без учёта страховых взносов.</p>
  </DigitizationSection>}
- operations={<DigitizationOperations title="Начисления WB по типам операций" rows={wbFinanceOperations(reports)} nameLabel="Тип операции" countLabel="Отчётов"/>}/><AnalyticsExport accountId={accountId} context={{date_from:exportPeriod?.from||snapshot.start,date_to:exportPeriod?.to||snapshot.end,selected_day:day||undefined}}/></>;
+ operations={<DigitizationOperations title="Начисления WB по типам операций" rows={wbFinanceOperations(reports)} nameLabel="Тип операции" countLabel="Отчётов"/>}/><AnalyticsExport accountId={accountId} context={{date_from:exportPeriod?.from||snapshot.start,date_to:exportPeriod?.to||snapshot.end}}/></>;
 }

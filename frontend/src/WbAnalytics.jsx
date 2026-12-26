@@ -113,7 +113,7 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Filte
  const {data,busy}=analytics;
  const [localError, setError] = useState('');
  const error=localError||analytics.error;
- const [finance,setFinance]=useState(null);
+ const [financeResult,setFinance]=useState(null);
  const [financeReload,setFinanceReload]=useState(0);
  const financeAttempts=useRef(new Set());
  const running = Boolean(data?.job?.running);
@@ -138,11 +138,10 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Filte
  useEffect(()=>{
   if(section!=='finance'||!period.from||!period.to||period.from>period.to)return;
   let live=true;
-  setFinance(old=>old?.start===period.from&&old?.requested_end===period.to?old:null);
   const q=new URLSearchParams({date_from:period.from,date_to:period.to});
   const timer=setTimeout(()=>api('/wb/accounts/'+accountId+'/finance?'+q).then(next=>{
    if(!live)return;
-   setFinance(next);
+   setFinance({accountId,snapshot:next});
    const key=accountId+':'+period.from+':'+period.to;
    if(!busy&&!running&&next.cache.eligible_missing_days.length>0&&
       !(next.cache.retry_at>Date.now()/1000)&&!financeAttempts.current.has(key)){
@@ -194,6 +193,8 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Filte
   if (!lock && (!activity || activity.start > next.from || activity.end < next.to)) sync('activity',next);
  }
  if(section==='finance'){
+  const snapshot=financeResult?.accountId===accountId?financeResult?.snapshot:null;
+  const finance=snapshot?.start===period.from&&snapshot?.requested_end===period.to?snapshot:null;
   const cache=finance?.cache;
   return <DigitizationPage period={<DigitizationPeriodCard status={finance&&
    <div className={"digitization-cache-status "+(cache.complete?"hit":"miss")}>{cache.complete?<CircleCheck size={15}/>:<Database size={15}/>}
