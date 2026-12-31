@@ -1,3 +1,4 @@
+from .order_returns import annotate_postings, refresh_returns
 import base64
 import hashlib
 import hmac
@@ -1125,6 +1126,11 @@ def launch(s,kind,days=90,date_from=None,date_to=None,backfill=True,morning=Fals
                   else nullcontext())
                 with recovery:
                     sync_kind(kind,days)
+            if kind in ('account','sales','history'):
+                try:
+                    refresh_returns(store, s['client'], s['api'], datetime.now(MOSCOW_TZ).date(), progress)
+                except Exception:
+                    logging.getLogger(__name__).exception('Cannot refresh Ozon history returns')
             after=s['api'].cache_counters() if hasattr(s['api'],'cache_counters') else before
             cache_hits=max(0,int(after.get('hits',0))-int(before.get('hits',0)))
             api_requests=max(0,int(after.get('api_requests',0))-int(before.get('api_requests',0)))
@@ -1368,7 +1374,8 @@ def inventory_history(date_from:date,date_to:date,request:Request):
 
 @app.get('/api/history')
 def history(request:Request):
-    data=store.latest(current(request)['client'],'history')
+    client=current(request)['client']
+    data=store.latest(client,'history')
     if not data:
         return {'at':None,'postings':[]}
     postings=sorted(
@@ -1376,7 +1383,11 @@ def history(request:Request):
         key=lambda row:str(row.get('created_at') or row.get('in_process_at') or ''),
         reverse=True,
     )
-    return {**data,'postings':postings}
+    today = datetime.now(MOSCOW_TZ).date()
+    cache = store.cache_get(client, 'history_returns', 'latest') or {}
+    daily = store.digitization_days_between(client, str(today-timedelta(days=91)), str(today-timedelta(days=1)))
+    annotate_postings(postings, cache.get('items', []), daily)
+    return {**data,'postings':postings, 'returns_incomplete': not cache or bool(cache.get('failed'))}
 
 @app.get('/api/digitization')
 def digitization(request:Request,date_from:date|None=None,date_to:date|None=None):

@@ -1,10 +1,10 @@
 export const wbOrderStatuses=[
  {key:'ordered',label:'Заказано',color:'#268bc1'},
- {key:'sold',label:'Выкуплено',color:'#26865a'},
+ {key:'sold',label:'Продано',color:'#26865a'},
  {key:'returned',label:'Возвращено',color:'#d99a31'},
  {key:'cancelled',label:'Отменено',color:'#dc7065'},
 ];
-export const wbOrderStatusLabel=status=>({ordered:'Заказан',sold:'Выкуплен',returned:'Возвращён',cancelled:'Отменён'}[status]||'Статус неизвестен');
+export const wbOrderStatusLabel=status=>wbOrderStatuses.find(item=>item.key===status)?.label||'Статус неизвестен';
 export const wbOrderDate=value=>{
  const text=String(value||'');
  const date=new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text)?text:text+'+03:00');

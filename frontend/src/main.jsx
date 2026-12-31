@@ -25,7 +25,8 @@ import Catalog from './Catalog';
 import BarcodeGenerator from './BarcodeGenerator';
 import OverviewHeader from './OverviewHeader';
 import WbAnalytics from './WbAnalytics';
-import {statusLabel,roleLabel,groupStocks} from './presentation';
+import {postingStatusGroup,ozonHistoryLabel as statusLabel,historyContents} from './shipment-status-summary.mjs';
+import {roleLabel,groupStocks} from './presentation';
 import {ozonOverviewSeries,salesChartWindow,salesRangeTotals,salesTickIndexes,salesSelectionWindow,postingsForSalesSelection} from './sales-chart-range.mjs';
 import OzonRetryStatus from './OzonRetryStatus';
 import {isOzonRetryWaiting} from './ozon-retry-status.mjs';
@@ -375,15 +376,15 @@ function Stocks(){
 function History({chartWindow,sku,inv}){
  const {hist}=useApp();
  const postings=postingsForSalesSelection(hist?.postings||[],chartWindow,sku,inv?.products||[]);
- const rows=postings.map(p=>({...p,scheme:String(p.scheme||'FBO').toUpperCase(),event_date:p.created_at||p.in_process_at,
+ const rows=postings.map(p=>({...p,status:postingStatusGroup(p),scheme:String(p.scheme||'FBO').toUpperCase(),event_date:p.created_at||p.in_process_at,
   units:(p.products||[]).reduce((sum,row)=>sum+Number(row.quantity||0),0),
-  items:(p.products||[]).map(row=>`${row.offer_id||row.sku} × ${row.quantity}`).join('; ')}));
+  items:historyContents(p.products)}));
  return <MarketplaceHistory title="История отправлений" entries={rows} Table={Table}
   resetKey={[chartWindow.from,chartWindow.to,sku].join(':')} statusLabel={statusLabel}
   schemeLabel="Схема отправления" allSchemesLabel="FBO и FBS" schemes={[["FBO","Только FBO"],["FBS","Только FBS"]]}
-  footnote="Диаграмма считает отправления, а не единицы товара. Отменённые отправления также включены. «Другие статусы» — ожидающие упаковки, отгрузки и прочие состояния."
-  warning={hist?.errors?.length>0?'Не все данные удалось обновить: '+hist.errors.join('; ')+'. Ранее сохранённая история оставлена.':null}
-  columns={[["scheme","Схема",v=>v],["number","Отправление"],["event_date","Создано / обработка",v=>date(v)],["status","Статус",statusLabel],["substatus","Подстатус",v=>v||'—'],["warehouse_name","Склад",v=>v||'—'],["items","Состав"],["units","Единиц",num]]}/>;
+  footnote="Каждое отправление учитывается один раз по дате создания. При частичном возврате оно попадает в «Возвращено», количество указано в составе."
+  warning={hist?.errors?.length>0?'Не все данные удалось обновить: '+hist.errors.join('; ')+'. Ранее сохранённая история оставлена.':hist?.returns_incomplete?'История возвратов Ozon загружена не полностью.':null}
+  columns={[["scheme","Схема",v=>v],["number","Отправление"],["event_date","Создано / обработка",v=>date(v)],["status","Статус",statusLabel],["warehouse_name","Склад",v=>v||'—'],["items","Состав"],["units","Единиц",num]]}/>;
 }
 function Connection(){
  const {state,me,reload,setError}=useApp();

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {postingStatusGroup,shipmentStatusSummary} from './shipment-status-summary.mjs';
+import {historyContents,postingStatusGroup,shipmentStatusSummary} from './shipment-status-summary.mjs';
 import {postingsInChartWindow,salesChartWindow} from './sales-chart-range.mjs';
 
 test('group Ozon delivery, received and cancelled statuses without counting pending as delivered',()=>{
@@ -9,11 +9,11 @@ test('group Ozon delivery, received and cancelled statuses without counting pend
  assert.equal(postingStatusGroup({status:'delivered',substatus:'posting_received'}),'delivered');
  assert.equal(postingStatusGroup({status:'cancelled'}),'cancelled');
  assert.equal(postingStatusGroup({status:'canceled'}),'cancelled');
- assert.equal(postingStatusGroup({status:'awaiting_packaging',substatus:'posting_created'}),'other');
- assert.equal(postingStatusGroup({status:'awaiting_deliver'}),'other');
+ assert.equal(postingStatusGroup({status:'awaiting_packaging',substatus:'posting_created'}),'delivering');
+ assert.equal(postingStatusGroup({status:'awaiting_deliver'}),'delivering');
  assert.equal(postingStatusGroup({substatus:'posting_received'}),'delivered');
  assert.equal(postingStatusGroup({substatus:'posting_on_way_to_city'}),'delivering');
- assert.equal(postingStatusGroup({status:'unknown'}),'other');
+ assert.equal(postingStatusGroup({status:'unknown'}),'delivering');
 });
 
 test('mini chart counts statuses and expanded diagram accounts for every posting',()=>{
@@ -24,9 +24,9 @@ test('mini chart counts statuses and expanded diagram accounts for every posting
  ]);
  assert.equal(summary.total,6);
  assert.deepEqual(summary.preview.map(({key,count})=>[key,count]),[
-  ['delivering',2],['delivered',1],['cancelled',1]
+  ['delivering',4],['delivered',1],['returned',0],['cancelled',1]
  ]);
- assert.equal(summary.items[3].count,2);
+ assert.equal(summary.items[3].count,1);
  assert.ok(Math.abs(summary.items.reduce((sum,item)=>sum+item.percentage,0)-100)<1e-8);
  assert.match(summary.gradient,/conic-gradient/);
  const empty=shipmentStatusSummary([]);
@@ -45,8 +45,8 @@ test('status summary reflects the same selected Moscow days as the orders chart'
  ];
  const week=shipmentStatusSummary(postingsInChartWindow(postings,salesChartWindow([],7,now)));
  const fortnight=shipmentStatusSummary(postingsInChartWindow(postings,salesChartWindow([],14,now)));
- assert.deepEqual(week.items.map(x=>x.count),[1,0,1,1]);
- assert.deepEqual(fortnight.items.map(x=>x.count),[1,1,1,1]);
+ assert.deepEqual(week.items.map(x=>x.count),[2,0,0,1]);
+ assert.deepEqual(fortnight.items.map(x=>x.count),[2,1,0,1]);
 });
 
 
@@ -120,4 +120,16 @@ test('WB history dates without an offset are interpreted as Moscow time, includi
  assert.match(wbOrderDate('2026-12-05T12:30:45.123'),/12:30:45/);
  assert.match(wbOrderDate('2026-12-05T09:30:45Z'),/12:30:45/);
  assert.equal(wbOrderDate('invalid'),'—');
+});
+
+test('A partial return counts one posting and follows SKU selection',()=>{
+ const products=[{sku:'a',quantity:2,returned_quantity:1},{sku:'b',quantity:1}];
+ const rows=[{status:'delivered',products}];
+ const summary=shipmentStatusSummary(rows);
+ assert.equal(summary.total,1);
+ assert.deepEqual(summary.preview.map(x=>x.count),[0,0,1,0]);
+ assert.deepEqual(summary.preview.map(x=>x.label),wbHistorySummary.types.map(x=>x.label));
+ assert.match(historyContents(products),/возвращено 1 из 2/);
+ assert.equal(postingStatusGroup({...rows[0],products:[products[1]]}),'delivered');
+ assert.equal(postingStatusGroup({status:'delivering',products:[{quantity:1,refused_quantity:1}]}),'cancelled');
 });

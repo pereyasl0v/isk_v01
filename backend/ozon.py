@@ -493,7 +493,7 @@ class Ozon(BaseOzon):
         result['amount'] = round(result['amount'], 2)
         return result
 
-    def _returns_for_period(self, first, last, progress):
+    def _returns_for_period(self, first, last, progress, *, include_items=False):
         """Count customer decision events for the TrueStats buyout percentage."""
         if last < first:
             return {'quantity': 0, 'rows': 0, 'by_type': {}, 'date_filter': 'visual_status_change_moment'}
@@ -502,12 +502,15 @@ class Ozon(BaseOzon):
             quantity = 0
             row_count = 0
             by_type = {}
+            decisions = []
             seen_return_ids = set()
             for chunk_first, chunk_last in self._date_chunks(first, last):
                 since_msk = datetime.combine(chunk_first, dt_time.min, tzinfo=MOSCOW_TZ)
                 until_msk = datetime.combine(chunk_last, dt_time.max, tzinfo=MOSCOW_TZ)
                 since = since_msk.astimezone(timezone.utc).isoformat()
                 until = until_msk.astimezone(timezone.utc).isoformat()
+                if include_items and chunk_last == datetime.now(MOSCOW_TZ).date():
+                    until = datetime.now(timezone.utc).isoformat()
                 last_id = 0
                 seen_cursors = set()
                 for _ in range(10000):
@@ -534,6 +537,16 @@ class Ozon(BaseOzon):
                         row_count += 1
                         kind = str(item.get('type') or 'Unknown')
                         by_type[kind] = by_type.get(kind, 0) + q
+                        if include_items and q and dedupe_key:
+                            reason = str(item.get('return_reason_name') or '').lower()
+                            decisions.append({
+                                'scheme': str(item.get('schema') or '').upper(),
+                                'number': str(item.get('posting_number') or '').strip(),
+                                'sku': str((item.get('product') or {}).get('sku') or ''),
+                                'quantity': q,
+                                'refused': kind.lower() in ('cancellation', 'cancel', 'refusal')
+                                    or any(word in reason for word in ('отказался при', 'невыкуп', 'не забрал', 'отмена заказа')),
+                            })
                     progress(
                         f'Возвраты/отказы: {row_count} строк · {quantity} шт · '
                         f'{chunk_first.isoformat()}—{chunk_last.isoformat()}'
@@ -558,6 +571,7 @@ class Ozon(BaseOzon):
                 'rows': row_count,
                 'by_type': by_type,
                 'date_filter': date_filter,
+                **({'decisions': decisions} if include_items else {}),
             }
 
         # TrueStats defines redemption by the customer decision. visual_status_change_moment

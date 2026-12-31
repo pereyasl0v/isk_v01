@@ -1,29 +1,30 @@
-// Counts are based on the same date-filtered Ozon postings displayed in History.
-// Unknown / pending states remain visible as "Other" in the expanded diagram
-// so the chart never pretends the three requested statuses cover all orders.
 const TYPES=[
- {key:'delivering',label:'Доставляется',color:'#268bc1'},
- {key:'delivered',label:'Доставлено',color:'#26865a'},
- {key:'cancelled',label:'Отменено',color:'#dc7065'},
- {key:'other',label:'Другие статусы',color:'#c7d1d0'}
+ {key:'delivering',label:'Заказано',color:'#268bc1'},
+ {key:'delivered',label:'Продано',color:'#26865a'},
+ {key:'returned',label:'Возвращено',color:'#d99a31'},
+ {key:'cancelled',label:'Отменено',color:'#dc7065'}
 ];
+export const ozonHistoryLabel=key=>TYPES.find(type=>type.key===key)?.label||'Заказано';
 
 export function postingStatusGroup(posting){
- const status=String(posting?.status||'').toLowerCase().trim();
- const substatus=String(posting?.substatus||'').toLowerCase().trim();
- if(['cancelled','canceled','posting_cancelled','posting_canceled'].includes(status))return 'cancelled';
- if(['delivered','posting_delivered','posting_received'].includes(status))return 'delivered';
- if(['delivering','posting_on_way_to_city','posting_on_way_to_pickup_point','posting_transferring_to_delivery','posting_in_delivery_point'].includes(status))return 'delivering';
- // Fall back to Ozon posting substatus only if the posting status is absent.
- if(!status){
-  if(['posting_cancelled','posting_canceled'].includes(substatus))return 'cancelled';
-  if(['posting_received','posting_delivered'].includes(substatus))return 'delivered';
-  if(['posting_on_way_to_city','posting_on_way_to_pickup_point','posting_transferring_to_delivery','posting_in_delivery_point'].includes(substatus))return 'delivering';
- }
- return 'other';
+ const status=String(posting?.status||posting?.substatus||'').toLowerCase().trim();
+ const products=posting?.products||[];
+ if(status==='returned'||products.some(p=>p.returned_quantity>0))return 'returned';
+ if(['cancelled','canceled','posting_cancelled','posting_canceled','not_accepted'].includes(status))return 'cancelled';
+ if(products.length&&products.every(p=>p.refused_quantity>=p.quantity&&p.quantity>0))return 'cancelled';
+ if(['delivered','posting_delivered','posting_received'].includes(status)||products.some(p=>p.sold_quantity>0))return 'delivered';
+ return 'delivering';
 }
 
-export function shipmentStatusSummary(postings,{types=TYPES,classify=postingStatusGroup,previewCount=3}={}){
+export function historyContents(products=[]){
+ return products.map(p=>{
+  const count=p.quantity>1?' × '+p.quantity:'';
+  const detail=p.returned_quantity?'возвращено':p.refused_quantity?'отменено':'';
+  return (p.offer_id||p.sku)+count+(detail?' ('+detail+' '+(p.returned_quantity||p.refused_quantity)+' из '+p.quantity+')':'');
+ }).join('; ');
+}
+
+export function shipmentStatusSummary(postings,{types=TYPES,classify=postingStatusGroup,previewCount=4}={}){
  const rows=Array.isArray(postings)?postings:[];
  const totals=Object.fromEntries(types.map(type=>[type.key,0]));
  let units=0,cancelledUnits=0;
