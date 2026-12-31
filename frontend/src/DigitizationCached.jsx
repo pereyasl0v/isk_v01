@@ -1,8 +1,8 @@
 import AnalyticsExport from "./AnalyticsExport";
 import DigitizationPeriodPicker from './DigitizationPeriodPicker';
-import {DigitizationPage, DigitizationPeriodCard} from './DigitizationLayout';
+import {DigitizationPage, DigitizationPeriodCard, useReportComparison} from './DigitizationLayout';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {Database, AlertTriangle, CircleCheck, Clock3} from 'lucide-react';
+import {RefreshCw,Database, AlertTriangle, CircleCheck, Clock3} from 'lucide-react';
 import Digitization from './Digitization';
 import OzonRetryStatus from './OzonRetryStatus';
 import {isOzonRetryWaiting} from './ozon-retry-status.mjs';
@@ -17,6 +17,7 @@ function emptyPeriod(first,last){
 }
 
 export default function DigitizationCached({state,digi,act}){
+ const [showComparisons,toggleComparison]=useReportComparison(state?.client_id||'local');
  const defaults=useMemo(()=>getDigitizationPeriod(30),[]);
  const maxClosedDay=useMemo(()=>getDigitizationPeriod(1).to,[]);
  const [dateFrom,setDateFrom]=useState(defaults.from);
@@ -126,14 +127,17 @@ export default function DigitizationCached({state,digi,act}){
  else if(automaticBusy)statusText='Автоматически загружаем отсутствующие дни из Ozon…';
  else if(state?.job?.running&&autoEligible)statusText='Ожидаем завершения текущей загрузки…';
  else if(legacy)statusText='Старый снимок периода · обновляем дневную базу автоматически';
- else if(cacheState.daily)statusText='Локально: '+available+' из '+requested+' закрытых дней';
+ else if(cacheState.daily)statusText=available+' из '+requested+' дн.';
  else if(available>0)statusText='Локально: '+available+' из '+requested+' дней · не хватает '+missing.length;
 
- return <DigitizationPage period={<DigitizationPeriodCard status={
-    <div className={'digitization-cache-status '+(rateLimitWaiting?'ozon-retry-wait':cacheState.loading||automaticBusy?'loading':cacheState.daily?'hit':legacy?'legacy':'miss')}>
+ return <DigitizationPage period={<DigitizationPeriodCard compare={showComparisons} onCompare={toggleComparison}
+   download={<AnalyticsExport accountId={state?.account_id} getContext={()=>{
+   let settings={};try{settings=JSON.parse(localStorage.getItem('isk-digitization-settings-'+state.client_id)||'{}')}catch{}
+   return {date_from:dateFrom||undefined,date_to:dateTo||undefined,finance_settings:{taxRate:settings?.taxRate??6}};
+  }}/>} status={
+    <div title={cacheState.updatedAt?'Обновлено '+dateTime(cacheState.updatedAt):undefined} className={'digitization-cache-status '+(rateLimitWaiting?'ozon-retry-wait':cacheState.loading||automaticBusy?'loading':cacheState.daily?'hit':legacy?'legacy':'miss')}>
      {rateLimitWaiting?<Clock3 size={16}/>:cacheState.loading||automaticBusy?<span className="modern-loader-ring" aria-hidden="true"/>:cacheState.daily?<CircleCheck size={15}/>:<Database size={15}/>}
      {rateLimitWaiting?<OzonRetryStatus retryAt={state.job.retry_at}/>:<span>{statusText}</span>}
-     {!rateLimitWaiting&&cacheState.updatedAt&&<small>обновлено {dateTime(cacheState.updatedAt)}</small>}
     </div>
    }>
      <DigitizationPeriodPicker period={{from:dateFrom,to:dateTo}} initialPreset={30}
@@ -141,10 +145,10 @@ export default function DigitizationCached({state,digi,act}){
       loadMissingDays={loadCalendarMissing} coverageVersion={state?.job?.running}/>
      <button
       type="button"
-      className="primary"
+      className="primary digitization-refresh" aria-label="Пересверить период" title="Пересверить период"
       disabled={!state||state.job?.running||invalid||!dateFrom||!dateTo||dateFrom>maxClosedDay}
       onClick={()=>act('/digitization/sync',{date_from:dateFrom,date_to:dateTo,reconcile:true})}
-     >Пересверить период</button>
+     ><RefreshCw size={16}/><span>Пересверить период</span></button>
    </DigitizationPeriodCard>}>
 
   {invalid&&<div className="notice warning digitization-cache-notice"><AlertTriangle size={18}/>Дата окончания не может быть раньше даты начала.</div>}
@@ -158,10 +162,7 @@ export default function DigitizationCached({state,digi,act}){
    </div>
   </section>}
 
-  {!invalid&&cacheState.hit&&<div className="digitization-content"><Digitization state={state} digi={active} act={act} autoLoadComparisons={cacheState.daily}/></div>}
-  <AnalyticsExport accountId={state?.account_id} getContext={()=>{
-   let settings={};try{settings=JSON.parse(localStorage.getItem('isk-digitization-settings-'+state.client_id)||'{}')}catch{}
-   return {date_from:dateFrom||undefined,date_to:dateTo||undefined,finance_settings:{taxRate:settings?.taxRate??6}};
-  }}/>
+  {!invalid&&cacheState.hit&&<div className="digitization-content"><Digitization showComparisons={showComparisons} state={state} digi={active} act={act} autoLoadComparisons={cacheState.daily}/></div>}
+
  </DigitizationPage>;
 }

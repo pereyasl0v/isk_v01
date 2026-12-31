@@ -20,7 +20,7 @@ export default function AnalyticsExport({accountId,context={},getContext}){
   }catch(e){setError(e.message)}finally{setBusy(false)}
  }
  return <div className="digitization-export">
-  <button type="button" title="Выгрузить дамп базы за выбранный период (ZIP)" disabled={busy||!accountId} onClick={download}><Download size={14}/>{busy?'Формируем архив…':'Выгрузить дамп'}</button>
+  <button type="button" title="Скачать данные для сверки (ZIP)" disabled={busy||!accountId} onClick={download}><Download size={16}/>{busy?'Формируем архив…':'Скачать данные для сверки'}</button>
   {error&&<p className="notice" role="alert">{error}</p>}
  </div>;
 }

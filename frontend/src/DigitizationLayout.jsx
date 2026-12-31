@@ -1,5 +1,5 @@
-import {createContext, useContext} from 'react';
-import {ArrowDownRight, ArrowUpRight, CalendarDays, Minus, WalletCards} from 'lucide-react';
+import {createContext, useContext, useState} from 'react';
+import {ArrowDownRight, ArrowUpRight, Minus, WalletCards} from 'lucide-react';
 import {comparisonTone} from './digitization-comparison.mjs';
 import './digitizationCached.css';
 
@@ -36,11 +36,32 @@ export function DigitizationPage({period, children}) {
  </div>;
 }
 
-export function DigitizationPeriodCard({children, status}) {
+export function useReportComparison(account){
+ const key='isk-digitization-show-comparisons-'+account;
+ const [choice,setChoice]=useState(null);
+ let enabled=choice?.enabled;
+ if(choice?.key!==key){
+  try{enabled=localStorage.getItem(key)!=='false'}catch{enabled=true}
+ }
+ function toggle(event){
+  const enabled=event.target.checked;
+  setChoice({key,enabled});
+  try{localStorage.setItem(key,String(enabled))}catch{}
+ }
+ return [enabled,toggle];
+}
+
+export function DigitizationPeriodCard({children,status,compare,onCompare,download}) {
  return <section className="digitization-period-card" aria-label="Период отчёта">
-  <div className="digitization-period-caption"><CalendarDays size={16}/><span>Период отчёта</span></div>
+  <div className="digitization-period-caption"><span>Период отчёта</span>{status}</div>
   <div className="digitization-period-controls">{children}</div>
-  {status}
+  <div className="report-actions">
+   <label className="report-switch">
+    <input type="checkbox" checked={compare} onChange={onCompare} aria-label="Показывать сравнение с предыдущим периодом"/>
+    <span>Сравнить с предыдущим периодом</span>
+   </label>
+   {download}
+  </div>
  </section>;
 }
 

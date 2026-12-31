@@ -1,3 +1,4 @@
+import AnalyticsExport from './AnalyticsExport';
 import {previousPeriodRange} from './digitization-comparison.mjs';
 import {useSearchParams} from 'react-router-dom';
 import {wbCatalogProducts} from './wb-product-catalog.mjs';
@@ -9,7 +10,7 @@ import {getDigitizationPeriod} from './digitization-period.mjs';
 import DigitizationPeriodPicker from './DigitizationPeriodPicker';
 import WbSupplyPlan from './WbSupplyPlan';
 import StockInventoryLayout from './StockInventoryLayout';
-import {DigitizationPage, DigitizationPeriodCard} from './DigitizationLayout';
+import {DigitizationPage, DigitizationPeriodCard, useReportComparison} from './DigitizationLayout';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Boxes, CircleCheck, Database, Package, RefreshCw, Truck, Warehouse} from 'lucide-react';
 import {WB_ACTIVITY_REFRESH_MS, wbActivityFresh, wbAccountPeriod, wbOverviewPeriod} from './wb-overview-period.mjs';
@@ -124,15 +125,7 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Filte
  const error=localError||analytics.error;
  const [financeResult,setFinance]=useState(null);
  const [financeReload,setFinanceReload]=useState(0);
- const comparisonKey='isk-digitization-show-comparisons-wb-'+accountId;
- const [compare,setCompare]=useState(()=>{
-  try{return localStorage.getItem(comparisonKey)!=='false'}catch{return true}
- });
- function toggleComparison(event){
-  const checked=event.target.checked;
-  setCompare(checked);
-  try{localStorage.setItem(comparisonKey,String(checked))}catch{}
- }
+ const [compare,toggleComparison]=useReportComparison('wb-'+accountId);
  const financeAttempts=useRef(new Set());
  const running = Boolean(data?.job?.running);
  const overviewRefresh = useRef(null);
@@ -230,35 +223,27 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Filte
   const cache=finance?.cache;
   const range=finance&&previousPeriodRange(finance.start,finance.end);
   const previous=compare&&range?financeResult.previous:null;
-  const dateLabel=day=>day.split('-').reverse().join('.');
   const retryPrevious=previous?.cache?.eligible_missing_days?.length>0&&!cache?.eligible_missing_days?.length;
-  return <DigitizationPage period={<DigitizationPeriodCard status={finance&&
-   <div className={"digitization-cache-status "+(cache.complete?"hit":"miss")}>{cache.complete?<CircleCheck size={15}/>:<Database size={15}/>}
-    <span>Внутренняя БД: {cache.available_days} из {cache.requested_days} дн.</span>
-    {finance.at&&<small>обновлено {new Date(finance.at).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})}</small>}
+  return <DigitizationPage period={<DigitizationPeriodCard compare={compare} onCompare={toggleComparison}
+   download={<AnalyticsExport accountId={accountId} context={{date_from:period.from,date_to:period.to}}/>} status={finance&&
+   <div title={finance.at?'Обновлено '+new Date(finance.at).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'}):undefined} className={"digitization-cache-status "+(cache.complete?"hit":"miss")}>{cache.complete?<CircleCheck size={15}/>:<Database size={15}/>}
+    <span>{cache.available_days} из {cache.requested_days} дн.</span>
    </div>}>
    <DigitizationPeriodPicker period={period} onChange={setPeriod} initialPreset="month"
     loadMissingDays={loadCalendarMissing} coverageVersion={String(running)+":"+financeReload}/>
-    <button className="primary digitization-refresh" type="button" disabled={lock||!validPeriod||cache?.retry_at>Date.now()/1000}
-     onClick={()=>sync('finance',retryPrevious?range:period)}>Загрузить недостающие дни <RefreshCw size={16}/></button>
+    <button className="primary digitization-refresh" aria-label="Загрузить недостающие дни" title="Загрузить недостающие дни" type="button" disabled={lock||!validPeriod||cache?.retry_at>Date.now()/1000}
+     onClick={()=>sync('finance',retryPrevious?range:period)}><RefreshCw size={16}/><span>Загрузить недостающие дни</span></button>
   </DigitizationPeriodCard>}>
    {(error || cache?.error || data?.job?.error) && <p className="notice" role="alert">{error || cache?.error || data.job.error}</p>}
    {cache?.retry_at>Date.now()/1000&&<p className="muted mb-3">Повторная загрузка доступна после {new Date(cache.retry_at*1000).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})} (МСК). Сохранённые данные доступны.</p>}
    {lock && <p className="notice" role="status">Загружаем недостающие отчёты WB. Сохранённые дни не запрашиваются повторно.</p>}
    {cache?.pending_days?.length>0&&<p className="notice">Нет полного отчёта WB за {cache.pending_days.length} дн. Опубликованные дни сохранены; ожидающие отчёты за последние 14 дней проверяются утром.</p>}
-   {finance&&<div className="digitization-comparison-toolbar">
-    <label className="digitization-comparison-toggle">
-     <input type="checkbox" checked={compare} onChange={toggleComparison}/>
-     <span>Показывать сравнение с предыдущим периодом</span>
-    </label>
-    {compare&&range&&<span className="digitization-comparison-period">Сравнение: {dateLabel(range.from)} — {dateLabel(range.to)}</span>}
-   </div>}
    {compare&&finance&&!range&&<div className="digitization-comparison-status limited">Сравнение доступно для периодов до 31 дня.</div>}
    {compare&&range&&!previous&&!lock&&<div className="digitization-comparison-status" role="status">
     {financeResult.comparisonError?<><span>{financeResult.comparisonError}</span><button onClick={()=>setFinanceReload(v=>v+1)}>Повторить</button></>:'Загружаем предыдущий период…'}
    </div>}
    <div className="digitization-content wb-finance-content">
-    <Finance key={accountId} data={finance} previous={previous} accountId={accountId} api={api} Table={Table} exportPeriod={period}/>
+    <Finance key={accountId} data={finance} previous={previous} accountId={accountId} api={api} Table={Table}/>
    </div>
   </DigitizationPage>;
  }

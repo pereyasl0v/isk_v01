@@ -31,13 +31,9 @@ function periodDays(first,last){
  return result>0?result:null;
 }
 
-export default function Digitization({state,digi,act,autoLoadComparisons=false}){
+export default function Digitization({state,digi,act,showComparisons=true,autoLoadComparisons=false}){
  const defaults=useMemo(()=>{const end=new Date();const start=new Date(end);start.setDate(start.getDate()-29);return {from:iso(start),to:iso(end)}},[]);
  const client=state?.client_id||'local';
- const comparisonVisibilityKey=`isk-digitization-show-comparisons-${client}`;
- const [showComparisons,setShowComparisons]=useState(()=>{
-  try{const saved=localStorage.getItem(comparisonVisibilityKey);return saved===null?true:saved==='true'}catch{return true}
- });
  const [dateFrom,setDateFrom]=useState(defaults.from);
  const [dateTo,setDateTo]=useState(defaults.to);
  const [inventory,setInventory]=useState(null);
@@ -54,16 +50,6 @@ export default function Digitization({state,digi,act,autoLoadComparisons=false})
  const periodEnd=digi?.effective_to||digi?.to;
  const comparisonRange=useMemo(()=>previousPeriodRange(digi?.since,periodEnd),[digi?.since,periodEnd]);
  const selectedPeriodDays=periodDays(digi?.since,periodEnd);
-
- useEffect(()=>{
-  try{const saved=localStorage.getItem(comparisonVisibilityKey);setShowComparisons(saved===null?true:saved==='true')}catch{setShowComparisons(true)}
- },[comparisonVisibilityKey]);
-
- const handleComparisonVisibilityChange=event=>{
-  const checked=event.target.checked;
-  setShowComparisons(checked);
-  try{localStorage.setItem(comparisonVisibilityKey,String(checked))}catch{}
- };
 
  useEffect(()=>{
   setSettings({taxRate:localRead(settingsKey,{})?.taxRate??6});
@@ -271,13 +257,6 @@ export default function Digitization({state,digi,act,autoLoadComparisons=false})
   {invalid&&<div className="notice warning mt-4"><AlertTriangle size={18}/>Дата окончания не может быть раньше даты начала.</div>}
   {digi?.since&&<p className="muted mt-4">Выбранный период: {digi.since} — {digi.to}{digi?.effective_to?` · в расчёт включены данные Ozon по ${digi.effective_to} включительно`:''}</p>}
   {comparisonCutoff&&<div className="notice warning mt-4"><AlertTriangle size={18}/>Текущий день исключён только для сравнения с вашим снимком TrueStats; в нём последняя дневная колонка — 10.10.</div>}
-  {(comparisonRange||selectedPeriodDays>31)&&<div className="digitization-comparison-toolbar">
-   <label className="digitization-comparison-toggle">
-    <input type="checkbox" checked={showComparisons} onChange={handleComparisonVisibilityChange}/>
-    <span>Показывать сравнение с предыдущим периодом</span>
-   </label>
-   {showComparisons&&comparisonRange&&comparisonState.available&&<span className="digitization-comparison-period">Сравнение: {dateLabel(comparisonRange.from)} — {dateLabel(comparisonRange.to)}</span>}
-  </div>}
   {showComparisons&&comparisonRange&&comparisonState.loading&&<div className="digitization-comparison-status loading"><RefreshCw size={15} className="animate-spin"/><span>Проверяем сохранённые данные предыдущего периода…</span></div>}
   {showComparisons&&comparisonRange&&!comparisonState.available&&!comparisonState.loading&&<div className="digitization-comparison-status missing">
    <span>{comparisonState.error||('Для сравнения нужны данные за '+dateLabel(comparisonRange.from)+' — '+dateLabel(comparisonRange.to)+'. '+(comparisonState.coverage?.missing_days?.length?'Недостающие дни будут загружены из Ozon автоматически, когда это станет возможно.':''))}</span>

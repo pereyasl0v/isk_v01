@@ -1,6 +1,5 @@
 import {costKey,wbPeriodMetrics} from './wb-finance-metrics.mjs';
 import {compareMetric} from './digitization-comparison.mjs';
-import AnalyticsExport from './AnalyticsExport';
 import DigitizationOperations from './DigitizationOperations';
 import {wbFinanceOperations} from './wb-finance-operations.mjs';
 import {Boxes,Calculator,ReceiptText,Truck} from 'lucide-react';
@@ -11,10 +10,10 @@ const format=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
 const number=value=>value==null?'—':format.format(value);
 const money=value=>value==null?'—':number(value)+' ₽';
 
-export default function WbFinance({data:snapshot,previous,accountId,api,Table,exportPeriod}){
+export default function WbFinance({data:snapshot,previous,accountId,api,Table}){
  const inputs=useWbFinanceInputs(accountId,api);
  const {tax_rate:taxRate}=inputs.values;
- if(!snapshot)return <><p className="notice">Читаем ежедневные отчёты из внутренней базы…</p><AnalyticsExport accountId={accountId} context={{date_from:exportPeriod?.from,date_to:exportPeriod?.to}}/></>;
+ if(!snapshot)return <p className="notice">Читаем ежедневные отчёты из внутренней базы…</p>;
  const {dayCount,reports,items,complete,covered,reportedDays,periodComplete,values}=wbPeriodMetrics(snapshot,inputs);
  const prior=wbPeriodMetrics(previous,inputs);
  const {sales:realized,profit,tax}=values;
@@ -42,7 +41,7 @@ export default function WbFinance({data:snapshot,previous,accountId,api,Table,ex
    onBlur={event=>inputs.save(kind,key,event.target.validity.badInput)}
    onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();inputs.save(kind,key,event.currentTarget.validity.badInput)}}}/>;
  }
- return <><DigitizationLayout header={<>
+ return <DigitizationLayout header={<>
   {inputs.error&&<p className="notice" role="alert">{inputs.error} {!inputs.loaded&&<button type="button" onClick={inputs.retry}>Повторить</button>}</p>}
   {!inputs.loaded&&!inputs.error&&<p className="muted" role="status">Читаем себестоимость и расходы из базы…</p>}
   {Object.keys(inputs.pending).length>0&&<p className="muted" role="status">Сохраняем в базе…</p>}
@@ -65,5 +64,5 @@ export default function WbFinance({data:snapshot,previous,accountId,api,Table,ex
    <label className="field">УСН «Доходы», %{field('tax_rate','rate','УСН «Доходы», %',{max:100})}</label>
   </div>
  </DigitizationSection>}
- operations={<DigitizationOperations title="Начисления WB по типам операций" rows={wbFinanceOperations(reports)} nameLabel="Тип операции" countLabel="Отчётов"/>}/><AnalyticsExport accountId={accountId} context={{date_from:exportPeriod?.from||snapshot.start,date_to:exportPeriod?.to||snapshot.end}}/></>;
+ operations={<DigitizationOperations title="Начисления WB по типам операций" rows={wbFinanceOperations(reports)} nameLabel="Тип операции" countLabel="Отчётов"/>}/>;
 }
