@@ -20,7 +20,7 @@ export function wbOrderHistory(activity,range,sku='all',names={}){
    const name=names?.[row.sku]||row.article||row.sku;
    const details=row.size&&row.size!=='0'?`размер ${row.size}`:'';
    return {...row,scheme:row.model||'unknown',status,event_date:row.date,warehouse_name:row.warehouse,
-    items:name+(details?` (${details})`:'')+' × '+row.quantity,units:row.quantity,
+    items:name+(details?` (${details})`:'')+(Number(row.quantity)>1?' × '+row.quantity:''),units:row.quantity,
     products:[{sku:row.sku,quantity:row.quantity}]};
   }).sort((a,b)=>b.event_date.localeCompare(a.event_date)||a.id.localeCompare(b.id));
 }
