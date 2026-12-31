@@ -101,7 +101,11 @@ test('WB history counts distinct order positions with actual statuses and filter
  assert.equal(rows.find(row=>row.id==='b').status,'sold');
  assert.equal(rows.find(row=>row.id==='c').status,'cancelled');
  assert.equal(rows.find(row=>row.id==='d').status,'returned');
- assert.ok(rows.every(row=>row.items==='Заколка × 1'));
+ assert.ok(rows.every(row=>row.items==='Заколка'&&row.units===1));
+ const [pair]=wbOrderHistory({history_orders:[{...order('pair'),quantity:2,size:'M'}]},
+  {from:'2026-12-01',to:'2026-12-07'},'10',{'10':'Заколка'});
+ assert.equal(pair.items,'Заколка (размер M) × 2');
+ assert.equal(pair.units,2);
  const summary=shipmentStatusSummary(rows,wbHistorySummary);
  assert.equal(summary.total,4);
  assert.deepEqual(summary.items.map(row=>row.count),[1,1,1,1]);
