@@ -129,6 +129,8 @@ test('A partial return counts one posting and follows SKU selection',()=>{
  assert.equal(summary.total,1);
  assert.deepEqual(summary.preview.map(x=>x.count),[0,0,1,0]);
  assert.deepEqual(summary.preview.map(x=>x.label),wbHistorySummary.types.map(x=>x.label));
+ assert.equal(historyContents([{sku:'a',quantity:1,returned_quantity:1}]),'a');
+ assert.equal(historyContents([{sku:'b',quantity:1,refused_quantity:1}]),'b');
  assert.match(historyContents(products),/возвращено 1 из 2/);
  assert.equal(postingStatusGroup({...rows[0],products:[products[1]]}),'delivered');
  assert.equal(postingStatusGroup({status:'delivering',products:[{quantity:1,refused_quantity:1}]}),'cancelled');

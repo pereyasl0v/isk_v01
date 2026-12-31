@@ -19,6 +19,8 @@ export function postingStatusGroup(posting){
 export function historyContents(products=[]){
  return products.map(p=>{
   const count=p.quantity>1?' × '+p.quantity:'';
+  const affected=p.returned_quantity||p.refused_quantity;
+  if(products.length===1&&affected===p.quantity)return (p.offer_id||p.sku)+count;
   const detail=p.returned_quantity?'возвращено':p.refused_quantity?'отменено':'';
   return (p.offer_id||p.sku)+count+(detail?' ('+detail+' '+(p.returned_quantity||p.refused_quantity)+' из '+p.quantity+')':'');
  }).join('; ');
