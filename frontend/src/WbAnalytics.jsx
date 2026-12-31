@@ -205,7 +205,6 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Filte
     <button className="primary digitization-refresh" type="button" disabled={lock||!validPeriod||cache?.retry_at>Date.now()/1000}
      onClick={()=>sync('finance')}>Загрузить недостающие дни <RefreshCw size={16}/></button>
   </DigitizationPeriodCard>}>
-   <p className="muted mb-3">Сохранённые дни читаются из базы. Новые отчёты загружаются ежедневно в 08:00 по Москве; текущий день доступен в «Обзоре».</p>
    {(error || cache?.error || data?.job?.error) && <p className="notice" role="alert">{error || cache?.error || data.job.error}</p>}
    {cache?.retry_at>Date.now()/1000&&<p className="muted mb-3">Повторная загрузка доступна после {new Date(cache.retry_at*1000).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})} (МСК). Сохранённые данные доступны.</p>}
    {lock && <p className="notice" role="status">Загружаем недостающие отчёты WB. Сохранённые дни не запрашиваются повторно.</p>}

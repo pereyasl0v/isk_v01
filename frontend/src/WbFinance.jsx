@@ -56,7 +56,6 @@ export default function WbFinance({data:snapshot,accountId,api,Table,exportPerio
   {reports.length>0&&!complete&&<p className="notice">По части отчётов ещё нет полной детализации WB.</p>}
  </>} metrics={reports.length>0&&metrics.map(metric=><Metric key={metric.label} {...metric}/>)}
  products={items.length>0&&<DigitizationSection title="Продажи и себестоимость по артикулам">
-  <p className="muted mb-3">Себестоимость хранится в базе кабинета и доступна на всех устройствах. Сохранение — при выходе из поля или по Enter.</p>
   <Table rows={items} tableClassName="digitization-sales-table wb-cost-table" label="Продажи и себестоимость по артикулам" columns={[
    ['nmId','Артикул WB'],['article','Артикул продавца'],['size','Размер'],['barcode','Баркод'],
    ['quantity','Продано за вычетом возвратов, шт',number],
@@ -67,7 +66,6 @@ export default function WbFinance({data:snapshot,accountId,api,Table,exportPerio
   <div className="max-w-xs">
    <label className="field">УСН «Доходы», %{field('tax_rate','rate','УСН «Доходы», %',{max:100})}</label>
   </div>
-  <p className="muted mt-2">Оценка УСН по реализации WB до удержаний, без учёта страховых взносов.</p>
  </DigitizationSection>}
  operations={<DigitizationOperations title="Начисления WB по типам операций" rows={wbFinanceOperations(reports)} nameLabel="Тип операции" countLabel="Отчётов"/>}/><AnalyticsExport accountId={accountId} context={{date_from:exportPeriod?.from||snapshot.start,date_to:exportPeriod?.to||snapshot.end}}/></>;
 }

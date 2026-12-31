@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {DatabaseBackup,Download} from 'lucide-react';
+import {Download} from 'lucide-react';
 
 export default function AnalyticsExport({accountId,context={},getContext}){
  const [busy,setBusy]=useState(false);
@@ -19,9 +19,8 @@ export default function AnalyticsExport({accountId,context={},getContext}){
    document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
   }catch(e){setError(e.message)}finally{setBusy(false)}
  }
- return <section className="panel digitization-export">
-  <div><h3><DatabaseBackup size={19}/>Данные для сверки</h3><p className="muted">Данные выбранного кабинета за период в оцифровке. ZIP с базой SQLite и данными JSON.</p></div>
-  <button type="button" className="primary" disabled={busy||!accountId} onClick={download}><Download size={17}/>{busy?'Формируем архив…':'Выгрузить дамп базы'}</button>
+ return <div className="digitization-export">
+  <button type="button" title="Выгрузить дамп базы за выбранный период (ZIP)" disabled={busy||!accountId} onClick={download}><Download size={14}/>{busy?'Формируем архив…':'Выгрузить дамп'}</button>
   {error&&<p className="notice" role="alert">{error}</p>}
- </section>;
+ </div>;
 }
