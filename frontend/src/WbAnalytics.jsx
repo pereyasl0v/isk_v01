@@ -1,3 +1,4 @@
+import {useSearchParams} from 'react-router-dom';
 import {wbCatalogProducts} from './wb-product-catalog.mjs';
 import MarketplaceHistory from './MarketplaceHistory';
 import {wbOrderHistory,wbOrderStatusLabel,wbHistorySummary,wbOrderDate} from './wb-order-history.mjs';
@@ -43,9 +44,9 @@ function WbOverview({activity, stocks, period, days, setDays, busy, Table, Card,
  const total = (filter,key)=>stocks ? stockRows.filter(filter).reduce((sum,row)=>sum+row[key],0) : null;
  return <>
   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 my-6 overview-metrics">
-   <Card label="Доступно на складах WB" value={total(r=>r.model==='FBW','quantity')} note="Единиц · FBW" icon={Boxes} to="/wb/stocks"/>
-   <Card label="Доступно на складах продавца" value={total(r=>r.model==='FBS','quantity')} note="Единиц · FBS" icon={Warehouse} to="/wb/stocks"/>
-   <Card label="В пути к покупателям" value={total(()=>true,'to_client')} note="Единиц" icon={Truck} to="/wb/stocks"/>
+   <Card label="Доступно на складах WB" value={total(r=>r.model==='FBW','quantity')} note="Единиц · FBW" icon={Boxes} to="/wb/stocks?model=FBW"/>
+   <Card label="Доступно на складах продавца" value={total(r=>r.model==='FBS','quantity')} note="Единиц · FBS" icon={Warehouse} to="/wb/stocks?model=FBS"/>
+   <Card label="В пути к покупателям" value={total(()=>true,'to_client')} note="Единиц" icon={Truck}/>
    <Card label="Товары" value={stocks||activity ? wbCatalogProducts({stocks,activity}).length : null} note="Карточек" icon={Package} to="/products"/>
   </div>
   <SalesChart data={{delivered_available:true,delivery_label:'Продано',by_sku:itemRows.map(row=>({...point(row),sku:row.nmId}))}}
@@ -69,7 +70,15 @@ const wbStockColumns=[
 ];
 
 function WbStocks({stocks, articles, refresh, busy}) {
- const [mode,setMode]=useState('all');
+ const [params,setParams]=useSearchParams();
+ const model=params.get('model');
+ const mode=wbStockModes.some(([key])=>key===model)?model:'all';
+ function setMode(next){
+  const search=new URLSearchParams(params);
+  if(next==='all')search.delete('model');
+  else search.set('model',next);
+  setParams(search,{replace:true,preventScrollReset:true});
+ }
  const [query,setQuery]=useState('');
  const [only,setOnly]=useState(true);
  const groups=new Map();
