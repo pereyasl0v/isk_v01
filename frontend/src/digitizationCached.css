@@ -138,3 +138,7 @@
 .digitization-export{margin-top:12px;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
 .digitization-export button{width:auto;padding:6px 10px;gap:6px;font-size:12px;line-height:18px;color:#174f40}
 .digitization-export .notice{align-self:stretch}
+
+.wb-finance-content .metric-comparison-top strong{font-size:13px;margin:0;letter-spacing:0;white-space:normal;text-align:right}
+.wb-finance-content .metric-comparison-change strong{font-size:16px;margin:0;letter-spacing:-.25px}
+.wb-finance-content .metric-comparison-top,.wb-finance-content .metric-comparison-change{flex-wrap:wrap}

@@ -1,3 +1,4 @@
+import {previousPeriodRange} from './digitization-comparison.mjs';
 import {useSearchParams} from 'react-router-dom';
 import {wbCatalogProducts} from './wb-product-catalog.mjs';
 import MarketplaceHistory from './MarketplaceHistory';
@@ -123,6 +124,15 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Filte
  const error=localError||analytics.error;
  const [financeResult,setFinance]=useState(null);
  const [financeReload,setFinanceReload]=useState(0);
+ const comparisonKey='isk-digitization-show-comparisons-wb-'+accountId;
+ const [compare,setCompare]=useState(()=>{
+  try{return localStorage.getItem(comparisonKey)!=='false'}catch{return true}
+ });
+ function toggleComparison(event){
+  const checked=event.target.checked;
+  setCompare(checked);
+  try{localStorage.setItem(comparisonKey,String(checked))}catch{}
+ }
  const financeAttempts=useRef(new Set());
  const running = Boolean(data?.job?.running);
  const overviewRefresh = useRef(null);
@@ -146,19 +156,33 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Filte
  useEffect(()=>{
   if(section!=='finance'||!period.from||!period.to||period.from>period.to)return;
   let live=true;
-  const q=new URLSearchParams({date_from:period.from,date_to:period.to});
-  const timer=setTimeout(()=>api('/wb/accounts/'+accountId+'/finance?'+q).then(next=>{
+  const read=dates=>api('/wb/accounts/'+accountId+'/finance?'+new URLSearchParams({date_from:dates.from,date_to:dates.to}));
+  function fillMissing(snapshot,dates){
+   const key=[accountId,dates.from,dates.to].join(':');
+   if(busy||running||!snapshot.cache.eligible_missing_days.length||
+      snapshot.cache.retry_at>Date.now()/1000||financeAttempts.current.has(key))return false;
+   financeAttempts.current.add(key);
+   sync('finance',dates);
+   return true;
+  }
+  const timer=setTimeout(async()=>{
+   let snapshot;
+   try{snapshot=await read(period)}catch(e){if(live)setError(e.message);return}
    if(!live)return;
-   setFinance({accountId,snapshot:next});
-   const key=accountId+':'+period.from+':'+period.to;
-   if(!busy&&!running&&next.cache.eligible_missing_days.length>0&&
-      !(next.cache.retry_at>Date.now()/1000)&&!financeAttempts.current.has(key)){
-    financeAttempts.current.add(key);
-    sync('finance',period);
+   const range=compare&&previousPeriodRange(snapshot.start,snapshot.end);
+   setFinance({accountId,snapshot});
+   if(fillMissing(snapshot,period)||!range)return;
+   try{
+    const previous=await read(range);
+    if(!live)return;
+    setFinance({accountId,snapshot,previous});
+    fillMissing(previous,range);
+   }catch(e){
+    if(live)setFinance({accountId,snapshot,comparisonError:e.message});
    }
-  }).catch(e=>{if(live)setError(e.message)}),120);
+  },120);
   return()=>{live=false;clearTimeout(timer)};
- },[section,accountId,period.from,period.to,busy,running,financeReload]);
+ },[section,accountId,period.from,period.to,busy,running,financeReload,compare]);
 
  const loadCalendarMissing=useCallback(async({from,to})=>{
   const q=new URLSearchParams({date_from:from,date_to:to});
@@ -204,6 +228,10 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Filte
   const snapshot=financeResult?.accountId===accountId?financeResult?.snapshot:null;
   const finance=snapshot?.start===period.from&&snapshot?.requested_end===period.to?snapshot:null;
   const cache=finance?.cache;
+  const range=finance&&previousPeriodRange(finance.start,finance.end);
+  const previous=compare&&range?financeResult.previous:null;
+  const dateLabel=day=>day.split('-').reverse().join('.');
+  const retryPrevious=previous?.cache?.eligible_missing_days?.length>0&&!cache?.eligible_missing_days?.length;
   return <DigitizationPage period={<DigitizationPeriodCard status={finance&&
    <div className={"digitization-cache-status "+(cache.complete?"hit":"miss")}>{cache.complete?<CircleCheck size={15}/>:<Database size={15}/>}
     <span>Внутренняя БД: {cache.available_days} из {cache.requested_days} дн.</span>
@@ -212,14 +240,25 @@ export default function WbAnalytics({section, accountId, api, Table, Card, Filte
    <DigitizationPeriodPicker period={period} onChange={setPeriod} initialPreset="month"
     loadMissingDays={loadCalendarMissing} coverageVersion={String(running)+":"+financeReload}/>
     <button className="primary digitization-refresh" type="button" disabled={lock||!validPeriod||cache?.retry_at>Date.now()/1000}
-     onClick={()=>sync('finance')}>Загрузить недостающие дни <RefreshCw size={16}/></button>
+     onClick={()=>sync('finance',retryPrevious?range:period)}>Загрузить недостающие дни <RefreshCw size={16}/></button>
   </DigitizationPeriodCard>}>
    {(error || cache?.error || data?.job?.error) && <p className="notice" role="alert">{error || cache?.error || data.job.error}</p>}
    {cache?.retry_at>Date.now()/1000&&<p className="muted mb-3">Повторная загрузка доступна после {new Date(cache.retry_at*1000).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})} (МСК). Сохранённые данные доступны.</p>}
    {lock && <p className="notice" role="status">Загружаем недостающие отчёты WB. Сохранённые дни не запрашиваются повторно.</p>}
    {cache?.pending_days?.length>0&&<p className="notice">Нет полного отчёта WB за {cache.pending_days.length} дн. Опубликованные дни сохранены; ожидающие отчёты за последние 14 дней проверяются утром.</p>}
-   <div className="digitization-content">
-    <Finance key={accountId} data={finance} accountId={accountId} api={api} Table={Table} exportPeriod={period}/>
+   {finance&&<div className="digitization-comparison-toolbar">
+    <label className="digitization-comparison-toggle">
+     <input type="checkbox" checked={compare} onChange={toggleComparison}/>
+     <span>Показывать сравнение с предыдущим периодом</span>
+    </label>
+    {compare&&range&&<span className="digitization-comparison-period">Сравнение: {dateLabel(range.from)} — {dateLabel(range.to)}</span>}
+   </div>}
+   {compare&&finance&&!range&&<div className="digitization-comparison-status limited">Сравнение доступно для периодов до 31 дня.</div>}
+   {compare&&range&&!previous&&!lock&&<div className="digitization-comparison-status" role="status">
+    {financeResult.comparisonError?<><span>{financeResult.comparisonError}</span><button onClick={()=>setFinanceReload(v=>v+1)}>Повторить</button></>:'Загружаем предыдущий период…'}
+   </div>}
+   <div className="digitization-content wb-finance-content">
+    <Finance key={accountId} data={finance} previous={previous} accountId={accountId} api={api} Table={Table} exportPeriod={period}/>
    </div>
   </DigitizationPage>;
  }

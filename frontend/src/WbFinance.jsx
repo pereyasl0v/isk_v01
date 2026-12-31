@@ -1,3 +1,5 @@
+import {costKey,wbPeriodMetrics} from './wb-finance-metrics.mjs';
+import {compareMetric} from './digitization-comparison.mjs';
 import AnalyticsExport from './AnalyticsExport';
 import DigitizationOperations from './DigitizationOperations';
 import {wbFinanceOperations} from './wb-finance-operations.mjs';
@@ -8,35 +10,29 @@ import {useWbFinanceInputs} from './wb-finance-inputs';
 const format=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
 const number=value=>value==null?'—':format.format(value);
 const money=value=>value==null?'—':number(value)+' ₽';
-const costKey=row=>[row.nmId,row.size,row.barcode].join('|');
 
-export default function WbFinance({data:snapshot,accountId,api,Table,exportPeriod}){
+export default function WbFinance({data:snapshot,previous,accountId,api,Table,exportPeriod}){
  const inputs=useWbFinanceInputs(accountId,api);
- const {costs,tax_rate:taxRate}=inputs.values;
+ const {tax_rate:taxRate}=inputs.values;
  if(!snapshot)return <><p className="notice">Читаем ежедневные отчёты из внутренней базы…</p><AnalyticsExport accountId={accountId} context={{date_from:exportPeriod?.from,date_to:exportPeriod?.to}}/></>;
- const dayCount=Math.max(0,1+(Date.parse(snapshot.end)-Date.parse(snapshot.start))/86400000);
- const reports=snapshot.reports||[];
- const items=snapshot.items||[];
- const totals=snapshot.totals||{};
- const complete=reports.length>0&&reports.every(report=>report.detail);
- const covered=inputs.loaded&&complete&&items.every(row=>costs[costKey(row)]!=null);
- const cogs=covered?items.reduce((sum,row)=>sum+row.quantity*costs[costKey(row)],0):null;
- const realized=totals.sales;
- const tax=inputs.loaded&&Number.isFinite(realized)?Math.round(Math.max(0,realized)*taxRate)/100:null;
- const profit=covered&&tax!=null?Math.round((totals.payable-cogs-tax)*100)/100:null;
- const reportedDays=new Set(reports.map(row=>row.start));
- const periodComplete=reportedDays.size===dayCount;
+ const {dayCount,reports,items,complete,covered,reportedDays,periodComplete,values}=wbPeriodMetrics(snapshot,inputs);
+ const prior=wbPeriodMetrics(previous,inputs);
+ const {sales:realized,profit,tax}=values;
+ function metric(key,label,extra={}){
+  return {label,value:values[key],...extra,
+   comparison:periodComplete&&prior?.periodComplete?compareMetric(values[key],prior.values[key]):null};
+ }
  const metrics=[
-  {label:periodComplete?'Чистая прибыль / Маржинальность':'Чистая прибыль (предварительно)',value:profit,
-   note:realized&&profit!=null?number(profit/realized*100)+'%':undefined,icon:Boxes},
-  {label:'Реализация',value:realized,note:complete?number(items.reduce((sum,row)=>sum+row.quantity,0))+' шт.':undefined},
-  {label:'К перечислению за товар',value:totals.for_pay},
-  {label:'К оплате по отчётам WB',value:totals.payable},
-  {label:'Логистика',value:totals.delivery,icon:Truck},
-  {label:'Хранение',value:totals.storage,icon:Boxes},
-  {label:'Обработка товара',value:totals.processing},
-  {label:'Себестоимость продаж',value:cogs,icon:Calculator},
-  {label:'Расчётный налог УСН',value:tax,note:tax==null?undefined:`${number(taxRate)}% от ${money(Math.max(0,realized))}`,icon:ReceiptText},
+  metric('profit',periodComplete?'Чистая прибыль / Маржинальность':'Чистая прибыль (предварительно)',
+   {note:realized&&profit!=null?number(profit/realized*100)+'%':undefined,icon:Boxes}),
+  metric('sales','Реализация',{note:complete?number(items.reduce((sum,row)=>sum+row.quantity,0))+' шт.':undefined}),
+  metric('for_pay','К перечислению за товар'),
+  metric('payable','К оплате по отчётам WB'),
+  metric('delivery','Логистика',{icon:Truck,direction:'lower'}),
+  metric('storage','Хранение',{icon:Boxes,direction:'lower'}),
+  metric('processing','Обработка товара',{direction:'lower'}),
+  metric('cogs','Себестоимость продаж',{icon:Calculator,direction:'lower'}),
+  metric('tax','Расчётный налог УСН',{note:tax==null?undefined:`${number(taxRate)}% от ${money(Math.max(0,realized))}`,icon:ReceiptText,direction:'lower'}),
  ];
  function field(kind,key,label,{min=0,max=1e9}={}){
   const id=kind+':'+key;
@@ -52,6 +48,8 @@ export default function WbFinance({data:snapshot,accountId,api,Table,exportPerio
   {Object.keys(inputs.pending).length>0&&<p className="muted" role="status">Сохраняем в базе…</p>}
   {!reports.length?<p className="notice">WB пока не опубликовал ежедневные отчёты за выбранные даты. Это не означает, что продаж или расходов не было.</p>
    :!periodComplete&&<p className="notice">Отчёты опубликованы за {reportedDays.size} из {dayCount} дн. Прибыль предварительная.</p>}
+  {prior&&!prior.periodComplete&&<p className="notice">Для сравнения есть отчёты за {prior.reportedDays.size} из {prior.dayCount} дн. предыдущего периода.</p>}
+  {prior?.periodComplete&&inputs.loaded&&!prior.covered&&<p className="notice">Для сравнения прибыли и себестоимости не хватает {prior.complete?'себестоимости товаров':'детализации WB'} за предыдущий период.</p>}
   {complete&&!covered&&inputs.loaded&&<p className="notice">Для расчёта чистой прибыли укажите себестоимость проданных или возвращённых товаров.</p>}
   {reports.length>0&&!complete&&<p className="notice">По части отчётов ещё нет полной детализации WB.</p>}
  </>} metrics={reports.length>0&&metrics.map(metric=><Metric key={metric.label} {...metric}/>)}
