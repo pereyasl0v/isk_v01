@@ -28,3 +28,10 @@ class OrderReturnTests(unittest.TestCase):
         self.assertEqual(postings[1]['products'][0]['refused_quantity'], 1)
         self.assertNotIn('returned_quantity', postings[1]['products'][0])
         self.assertEqual(postings[2]['products'][0]['returned_quantity'], 1)
+
+    def test_return_is_not_repeated_across_lines_of_the_same_sku(self):
+        products = [dict(sku='5', quantity=n) for n in (1, 4)]
+        posting = dict(scheme='FBS', number='A', status='delivered', products=products)
+        decision = dict(scheme='FBS', number='A', sku='5', quantity=2, refused=False)
+        annotate_postings([posting], [decision], [])
+        self.assertEqual([p['returned_quantity'] for p in products], [1, 1])

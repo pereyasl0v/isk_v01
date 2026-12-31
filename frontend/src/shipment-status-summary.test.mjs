@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {historyContents,postingStatusGroup,shipmentStatusSummary} from './shipment-status-summary.mjs';
+import {ozonHistoryRows,postingStatusGroup,shipmentStatusSummary} from './shipment-status-summary.mjs';
 import {postingsInChartWindow,salesChartWindow} from './sales-chart-range.mjs';
 
 test('group Ozon delivery, received and cancelled statuses without counting pending as delivered',()=>{
@@ -16,12 +16,12 @@ test('group Ozon delivery, received and cancelled statuses without counting pend
  assert.equal(postingStatusGroup({status:'unknown'}),'delivering');
 });
 
-test('mini chart counts statuses and expanded diagram accounts for every posting',()=>{
+test('mini chart counts statuses and expanded diagram accounts for every unit',()=>{
  const summary=shipmentStatusSummary([
   {status:'delivering'},{status:'delivering'},
   {status:'delivered'},{status:'cancelled'},
   {status:'awaiting_packaging'},{status:'awaiting_deliver'}
- ]);
+ ].map(row=>({...row,products:[{quantity:1}]})));
  assert.equal(summary.total,6);
  assert.deepEqual(summary.preview.map(({key,count})=>[key,count]),[
   ['delivering',4],['delivered',1],['returned',0],['cancelled',1]
@@ -42,7 +42,7 @@ test('status summary reflects the same selected Moscow days as the orders chart'
   {status:'delivering',created_at:'2026-11-20T12:00:00Z'},
   {status:'cancelled',created_at:'2026-11-24T12:00:00Z'},
   {status:'awaiting_packaging',created_at:'2026-11-24T12:00:00Z'}
- ];
+ ].map(row=>({...row,products:[{quantity:1}]}));
  const week=shipmentStatusSummary(postingsInChartWindow(postings,salesChartWindow([],7,now)));
  const fortnight=shipmentStatusSummary(postingsInChartWindow(postings,salesChartWindow([],14,now)));
  assert.deepEqual(week.items.map(x=>x.count),[2,0,0,1]);
@@ -55,11 +55,11 @@ test('shipment count and item quantities are distinct, including cancelled items
   {status:'delivered',products:[{sku:'1',quantity:2}]},
   {status:'cancelled',products:[{sku:'2',quantity:1}]}
  ]);
- assert.equal(summary.total,2);
+ assert.equal(summary.total,3);
  assert.equal(summary.units,3);
  assert.equal(summary.cancelledPostings,1);
  assert.equal(summary.cancelledUnits,1);
- assert.equal(summary.items.find(item=>item.key==='delivered').count,1);
+ assert.equal(summary.items.find(item=>item.key==='delivered').count,2);
  const empty=shipmentStatusSummary([]);
  assert.equal(empty.units,0);
  assert.equal(empty.cancelledUnits,0);
@@ -70,8 +70,8 @@ test('selected-SKU shipments count only matched units, not the entire bundle',()
   {status:'cancelled',products:[{sku:'100',quantity:1}]},
   {status:'delivered',products:[{sku:'100',quantity:2}]}
  ]);
- assert.deepEqual({postings:summary.total,units:summary.units,cancelled:summary.cancelledUnits},
-  {postings:2,units:3,cancelled:1});
+ assert.deepEqual({total:summary.total,units:summary.units,cancelled:summary.cancelledUnits},
+  {total:3,units:3,cancelled:1});
 });
 
 
@@ -122,16 +122,31 @@ test('WB history dates without an offset are interpreted as Moscow time, includi
  assert.equal(wbOrderDate('invalid'),'—');
 });
 
-test('A partial return counts one posting and follows SKU selection',()=>{
- const products=[{sku:'a',quantity:2,returned_quantity:1},{sku:'b',quantity:1}];
- const rows=[{status:'delivered',products}];
- const summary=shipmentStatusSummary(rows);
- assert.equal(summary.total,1);
- assert.deepEqual(summary.preview.map(x=>x.count),[0,0,1,0]);
- assert.deepEqual(summary.preview.map(x=>x.label),wbHistorySummary.types.map(x=>x.label));
- assert.equal(historyContents([{sku:'a',quantity:1,returned_quantity:1}]),'a');
- assert.equal(historyContents([{sku:'b',quantity:1,refused_quantity:1}]),'b');
- assert.match(historyContents(products),/возвращено 1 из 2/);
- assert.equal(postingStatusGroup({...rows[0],products:[products[1]]}),'delivered');
- assert.equal(postingStatusGroup({status:'delivering',products:[{quantity:1,refused_quantity:1}]}),'cancelled');
+test('five delivered, two returned: both filters and the chart agree',()=>{
+ const raw=[{number:'A',status:'delivered',products:[{sku:'a',quantity:5,returned_quantity:2,sold_quantity:5}]}];
+ const rows=ozonHistoryRows(raw);
+ assert.deepEqual(rows.map(r=>[r.number,r.status,r.units]),[['A','delivered',3],['A','returned',2]]);
+ assert.notEqual(rows[0].id,rows[1].id);
+ for(const input of [rows,raw]){
+  const summary=shipmentStatusSummary(input);
+  assert.equal(summary.total,5);
+  assert.deepEqual(summary.preview.map(x=>x.count),[0,3,2,0]);
+  assert.deepEqual(summary.items.map(x=>x.percentage),[0,60,40,0]);
+  assert.deepEqual(summary.preview.map(x=>x.label),wbHistorySummary.types.map(x=>x.label));
+ }
+ assert.equal(raw[0].products[0].quantity,5);
+});
+
+test('mixed SKUs, partial refusal and missing quantities',()=>{
+ const products=[{sku:'a',quantity:2,returned_quantity:1},{sku:'b',quantity:4,refused_quantity:1}];
+ const counts=products=>shipmentStatusSummary([{status:'delivered',products}]).items.map(x=>x.count);
+ assert.deepEqual(counts(products),[0,4,1,1]);
+ assert.deepEqual(counts([products[1]]),[0,3,0,1]);
+ assert.deepEqual(counts([{quantity:2,returned_quantity:3,refused_quantity:1},{},{quantity:-1}]),[0,0,2,0]);
+ assert.deepEqual(shipmentStatusSummary([{status:'delivering',products:[{quantity:5,sold_quantity:3,returned_quantity:1}]}]).items.map(x=>x.count),[2,2,1,0]);
+});
+
+test('WB weights rows by units',()=>{
+ const summary=shipmentStatusSummary([{status:'sold',products:[{quantity:3}]},{status:'returned',products:[{quantity:2}]}],wbHistorySummary);
+ assert.deepEqual(summary.items.map(x=>x.count),[0,3,2,0]);
 });

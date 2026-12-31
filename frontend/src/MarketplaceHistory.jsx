@@ -6,7 +6,7 @@ import {shipmentStatusSummary} from './shipment-status-summary.mjs';
 const number=value=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(value);
 
 export default function MarketplaceHistory({title,entries,schemes,schemeLabel,allSchemesLabel,statusLabel,
- columns,Table,resetKey,summaryOptions,footnote,warning,searchPlaceholder='Номер отправления',totalLabel='Отправления'}){
+ columns,Table,resetKey,summaryOptions,footnote,warning,searchPlaceholder='Номер отправления',totalLabel='Единиц'}){
  const [query,setQuery]=useState(''),[status,setStatus]=useState(''),[scheme,setScheme]=useState('all');
  const [expanded,setExpanded]=useState(false);
  const id=useId();
@@ -32,7 +32,7 @@ export default function MarketplaceHistory({title,entries,schemes,schemeLabel,al
    </aside>
   </div>
   {expanded&&<section className="history-status-expanded" id={id} aria-label="Подробная диаграмма статусов">
-   <div className="history-status-expanded-heading"><div><strong>Распределение статусов</strong></div><span>Всего: {number(summary.total)}</span></div>
+   <div className="history-status-expanded-heading"><div><strong>Распределение статусов</strong></div><span>Всего: {number(summary.total)} шт.</span></div>
    <div className="history-status-bars">{summary.items.map(item=><div className="history-status-bar-row" key={item.key}>
     <span className="history-status-bar-label"><i aria-hidden="true" style={{backgroundColor:item.color}}/>{item.label}</span>
     <div className="history-status-bar-track" aria-hidden="true"><div style={{width:item.percentage+'%',backgroundColor:item.color}}/></div>

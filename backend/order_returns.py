@@ -49,17 +49,25 @@ def annotate_postings(postings, decisions, days):
         delivered = status in ('delivered', 'posting_delivered', 'posting_received')
         if not status:
             delivered = posting.get('substatus') in ('posting_delivered','posting_received')
+        # A decision belongs to a posting/SKU, even when it spans several lines.
+        offsets = Counter()
         for product in posting.get('products') or []:
             sku = str(product.get('sku') or '')
             key = (scheme, number, sku)
             quantity = int(product.get('quantity') or 0)
+            offset = offsets[sku]
+            offsets[sku] += quantity
             sold = sales[number, sku]
-            if sold:
-                product['sold_quantity'] = min(quantity, sold)
             verified = reversed_units[number, sku]
             if delivered or sold:
                 verified = max(verified, returned[key])
-            if verified:
-                product['returned_quantity'] = min(quantity, verified)
-            if refused[key]:
-                product['refused_quantity'] = min(quantity, refused[key])
+            line_returns = min(quantity, max(0, verified - offset))
+            line_sold = min(quantity, max(0, sold - offset))
+            line_refused = min(quantity - line_returns, refused[key])
+            refused[key] -= line_refused
+            if line_sold:
+                product['sold_quantity'] = line_sold
+            if line_returns:
+                product['returned_quantity'] = line_returns
+            if line_refused:
+                product['refused_quantity'] = line_refused

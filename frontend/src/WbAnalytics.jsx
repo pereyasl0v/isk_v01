@@ -56,11 +56,11 @@ function WbOverview({activity, stocks, period, days, setDays, busy, Table, Card,
    externalRefresh showOrderRevenue={false} periodBusy={busy}
    sku={sku} setSku={setSku} selectedRange={selectedRange} setSelectedRange={setSelectedRange}/>
   <div className="mt-5"><MarketplaceHistory title="История заказов" entries={history} Table={Table}
-   resetKey={[range.from,range.to,sku].join(':')} totalLabel="Заказы" summaryOptions={wbHistorySummary}
+   resetKey={[range.from,range.to,sku].join(':')} summaryOptions={wbHistorySummary}
    statusLabel={wbOrderStatusLabel} searchPlaceholder="Номер заказа"
    schemeLabel="Модель продаж" allSchemesLabel="FBW и FBS" schemes={[["FBW","Только FBW"],["FBS","Только FBS"],["unknown","Модель не указана"]]}
    warning={!Array.isArray(activity?.history_orders)?'Детали заказов появятся после обновления истории WB.':activity?.order_feed_version!==1?'Сохранены данные старого API WB. Обновление загрузит полную Ленту заказов за доступные последние 31 день.':null}
-   footnote="Заказы считаются по SRID, включая отменённые, по дате оформления. Статусы последних 31 дня загружаются из Ленты заказов WB; более ранняя история хранится в ИСК. Продажи на графике учитываются по дате события из статистики WB."
+   footnote="Статусы считаются по штукам за период оформления заказов. Статусы последних 31 дня загружаются из Ленты заказов WB; более ранняя история хранится в ИСК. Продажи на графике учитываются по дате события из статистики WB."
    columns={[["scheme","Модель",v=>v==='unknown'?'—':v],["number","Заказ"],["event_date","Создан",wbOrderDate],["status","Статус",wbOrderStatusLabel],["warehouse_name","Склад",v=>v||'—'],["items","Состав"],["units","Единиц",number]]}/></div>
  </>;
 }
