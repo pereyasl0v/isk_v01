@@ -140,3 +140,21 @@ export function postingsForSalesSelection(postings, chartWindow, sku = 'all', pr
     return matching.length ? [{...posting, products: matching}] : [];
   });
 }
+
+// The shared chart calls its second series delivered_units. On Ozon it
+// represents net sales booked by Digitization, never shipment status.
+export function ozonOverviewSeries(data, window) {
+  function asSale(row) {
+    const units = row.date < window.to ? row.sold_units ?? null : null;
+    return {...row, delivered_units: units, delivery_partial: units !== null && Boolean(row.sales_partial)};
+  }
+  return {
+    chartWindow: {...window, points: window.points.map(asSale)},
+    chartData: {
+      error: data?.error,
+      delivery_label: 'Продано',
+      delivered_available: true,
+      by_sku: (data?.by_sku || []).map(asSale)
+    }
+  };
+}

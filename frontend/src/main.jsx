@@ -26,7 +26,7 @@ import BarcodeGenerator from './BarcodeGenerator';
 import OverviewHeader from './OverviewHeader';
 import WbAnalytics from './WbAnalytics';
 import {statusLabel,roleLabel,groupStocks} from './presentation';
-import {salesChartWindow,salesRangeTotals,salesTickIndexes,salesSelectionWindow,postingsForSalesSelection} from './sales-chart-range.mjs';
+import {ozonOverviewSeries,salesChartWindow,salesRangeTotals,salesTickIndexes,salesSelectionWindow,postingsForSalesSelection} from './sales-chart-range.mjs';
 import OzonRetryStatus from './OzonRetryStatus';
 import {isOzonRetryWaiting} from './ozon-retry-status.mjs';
 import {statePollDelay,keepUnchangedState} from './state-polling.mjs';
@@ -79,11 +79,11 @@ function Overview(){
  const [period,setPeriod]=useState(14);
  const [sku,setSku]=useState('all');
  const [selectedRange,setSelectedRange]=useState(null);
- const chartWindow=salesChartWindow(sales?.rows,period);
+ const {chartWindow,chartData}=ozonOverviewSeries(sales,salesChartWindow(sales?.rows,period));
  const historyWindow=salesSelectionWindow(chartWindow,selectedRange);
  return <><OverviewHeader marketplace="Ozon"/>
  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 my-6 overview-metrics"><Card label="Доступно к продаже FBO" value={s?.available} note="Единиц" icon={Boxes}/><Card label="Готовится к продаже" value={s?.preparing} note="Единиц"/><Card label="В пути на Ozon" value={s?.transit} note="Единиц" icon={Truck} to="/in-transit"/><Card label="Товары" value={s?.products} note="Карточек" to="/products"/></div>
- <SalesHistoryChart data={sales} state={state} act={act} inv={inv} period={period} setPeriod={setPeriod} chartWindow={chartWindow}
+ <SalesHistoryChart data={chartData} state={state} act={act} inv={inv} period={period} setPeriod={setPeriod} chartWindow={chartWindow}
   sku={sku} setSku={setSku} selectedRange={selectedRange} setSelectedRange={setSelectedRange}/>
  {inv?.warning&&<Notice>{inv.warning}</Notice>}
  <div className="mt-5"><History chartWindow={historyWindow} sku={sku} inv={inv}/></div></>
@@ -234,22 +234,22 @@ function SalesHistoryChart({data,state,act,inv,period,setPeriod,chartWindow,sku,
   }
  };
  return <section className="panel sales-chart">
-  <div className="panel-title"><div><h3>Заказано товаров</h3></div>
+  <div className="panel-title"><div><h3>Заказы и продажи</h3></div>
    <div className="sales-chart-controls"><select aria-label="Товар для графика" value={sku} onChange={e=>{setSku(e.target.value);setHovered(null);setSelectedRange(null)}}><option value="all">Все товары</option>{skuOptions.map(value=><option key={value} value={value}>{skuNames.get(value)||('SKU '+value)}</option>)}</select><div className="segmented">{[7,14,30,90].map(value=><button type="button" key={value} disabled={periodBusy} aria-pressed={period===value} className={period===value?'selected':''} onClick={()=>{setPeriod(value);setHovered(null);setSelectedRange(null);}}>{value} дн.</button>)}</div>
    </div>
   </div>
   {state?.job.running&&state.job.kind==='sales'&&<p role="status" className="muted">{state.job.message}</p>}
   {data?.error&&<Notice>{data.error}</Notice>}
-  {!points.length?<Empty text="Дневная статистика пока не загружена" help={externalRefresh?"Загрузите заказы и продажи WB за выбранный период.":"ИСК получает заказы и историю доставок из Ozon Seller API и Ozon Push."}/>:<>
+  {!points.length?<Empty text="Дневная статистика пока не загружена" help={externalRefresh?"Загрузите заказы и продажи WB за выбранный период.":"Продажи появятся после загрузки отчётов в «Оцифровке»."}/>:<>
     <div className="sales-chart-legend"><span><i className="ordered"/>Заказано</span>{data?.delivered_available&&<span><i className="delivered"/>{secondLabel}</span>}<span className="sales-range-hint">Выделите период на графике для подсчёта итогов</span></div>
    <div className="sales-chart-wrap" ref={chartRef}>
     {hoveredPoint&&<div className="sales-chart-tooltip" style={{left:compactChart?"50%":`${Math.max(16,Math.min(84,x(hovered)/width*100))}%`}}>
      <strong>{fmtDay(hoveredPoint.date)}</strong>
      <div><span><i className="ordered"/>Заказано</span><b>{num(hoveredPoint.ordered_units)} шт.{showOrderRevenue&&` · ${num(hoveredPoint.ordered_revenue)} ₽`}</b></div>
-     {data?.delivered_available&&<div><span><i className="delivered"/>{secondLabel}</span><b>{hoveredPoint.delivered_units===null?'Нет данных':num(hoveredPoint.delivered_units)+' шт.'}{hoveredPoint.delivery_partial?' · неполные данные':''}</b></div>}
+     {data?.delivered_available&&<div><span><i className="delivered"/>{secondLabel}</span><b>{hoveredPoint.delivered_units===null?(!externalRefresh&&hoveredPoint.date===chartWindow.to?'День не закрыт':'Нет данных'):num(hoveredPoint.delivered_units)+' шт.'}{hoveredPoint.delivery_partial?' · неполные данные':''}</b></div>}
     </div>}
     <svg ref={plotRef} className="sales-chart-svg" viewBox={`0 0 ${width} ${height}`} role="img"
-     aria-label="График заказов по дням: проведите по графику для выбора диапазона"
+     aria-label="График заказов и продаж по дням: проведите по графику для выбора диапазона"
      onPointerDown={startSelection} onPointerMove={moveSelection}
      onPointerUp={finishSelection} onPointerCancel={event=>{
       if(selectionStart.current?.pointerId!==event.pointerId)return;

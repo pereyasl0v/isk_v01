@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {salesChartWindow, salesRangeTotals, salesTickIndexes, postingsInChartWindow, postingMoscowDay, salesSelectionWindow, postingsForSalesSelection} from './sales-chart-range.mjs';
+import {ozonOverviewSeries,salesChartWindow, salesRangeTotals, salesTickIndexes, postingsInChartWindow, postingMoscowDay, salesSelectionWindow, postingsForSalesSelection} from './sales-chart-range.mjs';
 
 test('90-day chart keeps last two tick labels separated', () => {
   const ticks = salesTickIndexes(90);
@@ -184,4 +184,25 @@ test('overview shares chart range and selected product with shipment history wit
  assert.ok(history);
  assert.match(history,/postingsForSalesSelection\(hist\?\.postings\|\|\[\],chartWindow,sku,inv\?\.products\|\|\[\]\)/);
  assert.doesNotMatch(history,/Последняя проверка:|history-overview-period|Период:/);
+});
+
+test('Ozon plots closed Moscow days by financial date, including zero and net returns',()=>{
+ const rows=['27','28','29','30','31'].map((day,i)=>({
+  date:'2026-12-'+day, ordered_units:5, delivered_units:42,
+  sold_units:[3,0,null,-1,99][i], sales_partial:i===3
+ }));
+ const data={rows,by_sku:rows.map(row=>({...row,sku:'123'}))};
+ const window=salesChartWindow(rows,7,new Date('2026-12-30T21:00:00Z'));
+ const {chartWindow,chartData}=ozonOverviewSeries(data,window);
+ for(const points of [chartWindow.points,chartData.by_sku]){
+  assert.deepEqual(points.map(p=>p.delivered_units),[3,0,null,-1,null]);
+  assert.equal(points[3].delivery_partial,true);
+  const total=salesRangeTotals(points,0,4);
+  assert.equal(total.orderedUnits,25);
+  assert.equal(total.deliveredUnits,2);
+  assert.equal(total.deliveredKnownDays,3);
+  assert.equal(total.deliveryComplete,false);
+ }
+ assert.equal(rows[0].delivered_units,42);
+ assert.equal(chartData.delivery_label,'Продано');
 });
