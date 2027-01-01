@@ -294,7 +294,7 @@ class PreliminaryCostArchiveApiTests(unittest.TestCase):
         draft.update(departureDate="2026-11-20", southGatesArrivalDate="2026-12-05")
         body = {"name": "Изменённая поставка", "data": draft}
         self.assertEqual(self.other.put(shipment_url, headers=HEAD, json=body).status_code, 404)
-        self.assertEqual(self.other.delete(shipment_url, headers=HEAD).status_code, 404)
+        self.assertEqual(self.other.request("DELETE", shipment_url, headers=HEAD, json={"password":"Other-Password-2026!"}).status_code, 404)
         self.assertEqual(self.client.put(shipment_url, headers=HEAD, json=body).status_code, 200)
         updated = self.client.get(shipment_url).json()
         self.assertEqual(updated["data"]["products"][0]["quantity"], 10)
@@ -308,7 +308,13 @@ class PreliminaryCostArchiveApiTests(unittest.TestCase):
         draft["southGatesArrivalDate"] = ""
         self.assertEqual(self.client.put(shipment_url, headers=HEAD, json=body).status_code, 200)
         self.assertIsNone(self.client.get(endpoint).json()["items"][0]["departureDate"])
-        self.assertEqual(self.client.delete(shipment_url, headers=HEAD).status_code, 200)
+        self.assertEqual(self.client.delete(shipment_url, headers=HEAD).status_code, 422)
+        for password, status in [("",422), ("Other-Password-2026!",403)]:
+            result = self.client.request("DELETE", shipment_url, headers=HEAD, json={"password":password})
+            self.assertEqual(result.status_code,status)
+            self.assertEqual(self.client.get(shipment_url).status_code,200)
+        self.assertEqual(self.client.request("DELETE", shipment_url, headers=HEAD,
+                                             json={"password":"Admin-Password-2026!"}).status_code, 200)
         self.assertEqual(self.client.get(shipment_url).status_code, 404)
         self.assertEqual(self.client.get(calculation_url).json(), original)
 

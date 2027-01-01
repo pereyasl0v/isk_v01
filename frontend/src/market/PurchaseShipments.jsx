@@ -157,12 +157,63 @@ function ShipmentDocuments({ shipmentId }) {
   </section>;
 }
 
-function ShipmentActions({ item, deleting, onDelete }) {
+function DeleteShipmentDialog({ item, cancel, deleted }) {
+  const dialog = useRef(null);
+  const input = useRef(null);
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const node = dialog.current;
+    node.showModal();
+    input.current.focus();
+    return () => node.close();
+  }, []);
+
+  async function submit(event) {
+    event.preventDefault();
+    if (busy || !password) return;
+    setBusy(true);
+    setError("");
+    try {
+      await request(shipmentPath(item.id), "DELETE", { password });
+    } catch (err) {
+      setBusy(false);
+      setPassword("");
+      setError(err.message);
+      requestAnimationFrame(() => input.current?.focus());
+      return;
+    }
+    deleted(item);
+  }
+
+  return <dialog ref={dialog} className="shipment-confirm" aria-labelledby="delete-title"
+    aria-describedby="delete-warning" onCancel={e => { e.preventDefault(); if (!busy) cancel(); }}>
+    <form onSubmit={submit}>
+      <header><span><Trash2 size={20}/></span><h2 id="delete-title">Удалить поставку?</h2></header>
+      <p id="delete-warning">Поставка <strong>«{item.name}»</strong> и все её документы будут удалены безвозвратно. Товары и расчёт останутся в ИСК.</p>
+      <label htmlFor="delete-password">Пароль от ИСК</label>
+      <input ref={input} id="delete-password" type="password" autoComplete="current-password"
+        required maxLength={256} disabled={busy} value={password} aria-invalid={!!error}
+        onChange={e => { setPassword(e.target.value); setError(""); }}/>
+      {error && <div role="alert">{error}</div>}
+      <footer>
+        <button type="button" className="mc-button mc-button-light" disabled={busy} onClick={cancel}>Отмена</button>
+        <button type="submit" className="mc-button confirm-delete" disabled={busy || !password}>
+          {busy ? "Удаляем…" : "Удалить поставку"}
+        </button>
+      </footer>
+    </form>
+  </dialog>;
+}
+
+function ShipmentActions({ item, onDelete }) {
   return <div className="shipment-actions">
     <Link className="mc-button mc-button-light" to={shipmentPath(item.id) + "/edit"}>
       <Pencil size={15} /> Редактировать
     </Link>
-    <button type="button" className="mc-button shipment-delete" disabled={deleting}
+    <button type="button" className="mc-button shipment-delete"
       onClick={() => onDelete(item)} aria-label={"Удалить поставку «" + item.name + "»"}>
       <Trash2 size={15} /> Удалить
     </button>
@@ -174,11 +225,11 @@ export default function PurchaseShipments({ editing = false }) {
   const navigate = useNavigate();
   const path = shipmentId ? shipmentPath(shipmentId) : basePath;
   const [response, setResponse] = useState(null);
-  const [deletingId, setDeletingId] = useState(null);
-  const [deleteError, setDeleteError] = useState(null);
+  const [pending, setPending] = useState(null);
 
   useEffect(() => {
     let active = true;
+    setPending(null);
     request(path).then(
       data => { if (active) setResponse({ path, editing, data }); },
       error => { if (active) setResponse({ path, editing, error: error.message }); },
@@ -192,21 +243,12 @@ export default function PurchaseShipments({ editing = false }) {
   const route = shipment?.data.selectedRoute;
   const total = shipment?.calculated.summary[route];
 
-  async function remove(item) {
-    if (deletingId || !window.confirm(`Удалить поставку «${item.name}»?`)) return;
-    setDeletingId(item.id);
-    setDeleteError(null);
-    try {
-      await request(shipmentPath(item.id), "DELETE");
-      if (shipmentId) navigate(basePath, { replace: true });
-      else setResponse(previous => previous?.path === basePath && previous.data
-        ? { ...previous, data: { items: previous.data.items.filter(row => row.id !== item.id) } }
-        : previous);
-    } catch (error) {
-      setDeleteError({ path, message: error.message });
-    } finally {
-      setDeletingId(null);
-    }
+  function deleted(item) {
+    setPending(null);
+    if (shipmentId) navigate(basePath, { replace: true });
+    else setResponse(previous => previous?.path === basePath && previous.data
+      ? { ...previous, data: { items: previous.data.items.filter(row => row.id !== item.id) } }
+      : previous);
   }
 
   if (editing && shipment) return <div className="mc"><MarketCalculator key={shipment.id} shipment={shipment} /></div>;
@@ -217,12 +259,12 @@ export default function PurchaseShipments({ editing = false }) {
         {shipmentId && <Link className="shipment-back" to={basePath}><ArrowLeft size={15} /> Все поставки</Link>}
         <h1>{shipment?.name || "Поставки"}</h1>
       </div>
-      {shipment && <ShipmentActions item={shipment} deleting={Boolean(deletingId)} onDelete={remove} />}
+      {shipment && <ShipmentActions item={shipment} onDelete={item => setPending({ path, item })} />}
       {!shipmentId && <Link className="mc-button mc-button-light" to="/market-calculator"><Calculator size={16} /> Перейти к расчётам</Link>}
     </div>
     {!current && <p role="status">Загружаем…</p>}
     {current?.error && <p className="mc-alert mc-alert-error" role="alert">{current.error}</p>}
-    {deleteError?.path === path && <p className="mc-alert mc-alert-error" role="alert">{deleteError.message}</p>}
+    {pending?.path === path && <DeleteShipmentDialog item={pending.item} cancel={() => setPending(null)} deleted={deleted}/>}
     {items?.length === 0 && <div className="shipment-empty">
       <Package size={30} /><h2>Поставок пока нет</h2>
       <p>Сформируйте первую поставку из расчёта себестоимости.</p>
@@ -244,7 +286,7 @@ export default function PurchaseShipments({ editing = false }) {
         <span className="shipment-document-count"><Paperclip size={14} /> {item.documents_count || 0} документов</span>
         <div className="shipment-card-footer">
           <Link className="shipment-open" to={shipmentPath(item.id)}>Открыть <ArrowRight size={15} /></Link>
-          <ShipmentActions item={item} deleting={Boolean(deletingId)} onDelete={remove} />
+          <ShipmentActions item={item} onDelete={item => setPending({ path, item })} />
         </div>
       </li>)}
     </ul>}

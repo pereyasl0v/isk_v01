@@ -7,7 +7,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from backend import main
-from backend.security import token_digest
+from backend.security import token_digest, hash_password
 from backend.storage import Store
 
 
@@ -24,7 +24,7 @@ class PurchaseCatalogTest(unittest.TestCase):
         self.user = self.login('seller')
 
     def login(self, name):
-        uid = self.store.create_user(name, 'unused')['id']
+        uid = self.store.create_user(name, hash_password('Example-password-2027!'))['id']
         self.store.create_auth_session(token_digest(name), uid, None, 3600)
         self.client.cookies.set('isk_session', name)
         return uid
@@ -77,7 +77,9 @@ class PurchaseCatalogTest(unittest.TestCase):
         self.assertEqual(sorted(row['quantity'] for row in rows), [7,8])
         self.client.delete('/api/preliminary-costs/'+calc['id'])
         for sid in ('a','b'):
-            self.client.delete('/api/purchase-shipments/'+sid)
+            result = self.client.request('DELETE','/api/purchase-shipments/'+sid,
+                                         json={'password':'Example-password-2027!'})
+            self.assertEqual(result.status_code,200)
         self.assertEqual(self.client.get('/api/catalog/purchases/'+key).json()['items'], [])
         self.assertEqual(self.catalog()['products'][0]['name'], 'Инструмент')
         self.assertEqual(key,self.ship('c','Шпилькосъёмник'))

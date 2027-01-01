@@ -510,9 +510,22 @@ def purchase_shipments_update(shipment_id:str,body:PreliminaryCostBody,request:R
     return {"id": shipment_id}
 
 
+class ShipmentDeleteConfirmation(BaseModel):
+    password: SecretStr = Field(min_length=1, max_length=256)
+
+
 @app.delete('/api/purchase-shipments/{shipment_id}')
-def purchase_shipments_delete(shipment_id:str,request:Request):
+def purchase_shipments_delete(shipment_id:str,body:ShipmentDeleteConfirmation,request:Request):
     auth=authenticated(request)
+    user_id = auth['user_id']
+    action = 'shipment-delete'
+    if store.login_is_locked(action, user_id):
+        raise HTTPException(429, 'Слишком много попыток. Повторите через 15 минут.')
+    user = store.get_user_by_id(user_id)
+    if not user or not user['is_active'] or not verify_password(body.password.get_secret_value(), user['password_hash']):
+        store.record_login_failure(action, user_id)
+        raise HTTPException(403, 'Неверный пароль ИСК. Поставка сохранена.')
+    store.clear_login_failures(action, user_id)
     if not store.delete_purchase_shipment(auth["user_id"],shipment_id):
         raise HTTPException(404,"Поставка не найдена.")
     return {"ok":True}
