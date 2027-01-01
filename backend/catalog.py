@@ -152,9 +152,12 @@ def purchases(product_id: str, request: Request):
                 'SELECT id,name,created_at,payload FROM purchase_shipments WHERE user_id=? ORDER BY created_at DESC',
                 (user,)):
             snapshot = store._decode_payload(raw)
+            links = snapshot.get('catalogLinks', {})
+            if product_id not in links.values():
+                continue
             route = snapshot['data']['selectedRoute']
             for row in snapshot['calculated']['products']:
-                if row.get('catalogId') == product_id:
+                if links.get(row['id']) == product_id:
                     rows.append(dict(id=sid, line=row['id'], name=name, created=created,
                                      quantity=row['quantity'], cost=row[route]['costPerUnit']))
     return {'items': rows}
@@ -229,7 +232,7 @@ def change_group(body: Edit, request: Request):
                     aliases.append(names[current])
             names[current] = name
         else:
-            if not body.targets:
+            if not body.targets or body.targets[0] == body.key:
                 raise HTTPException(422, 'Выберите вторую карточку.')
             key = body.targets[0]
             other = groups.get(key, key)
@@ -237,9 +240,7 @@ def change_group(body: Edit, request: Request):
                     or len(markets.get(other, [])) > 1):
                 raise HTTPException(409, 'Карточка уже связана. Сначала отвяжите её.')
             market = 'wb' if key.startswith('wb:') else 'ozon'
-            occupied = markets.get(current, [] if current in local else [
-                'wb' if body.key.startswith('wb:') else 'ozon'])
-            if market in occupied:
+            if current in local and market in markets.get(current, []):
                 raise HTTPException(409, 'У товара уже есть карточка этой площадки.')
             target = current if current in local else groups.get(body.key) or uuid4().hex
             from .product_documents import merge_details

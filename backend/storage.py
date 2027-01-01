@@ -665,7 +665,7 @@ class Store:
         )
         search_name=unicodedata.normalize('NFKC',name+' '+product_names).casefold()
         if shipment:
-            from .purchase_catalog import bind_shipment, listings
+            from .purchase_catalog import bind_shipment, linked_data, listings
             cards = listings(self, user_id)
         now=datetime.now(timezone.utc).isoformat()
         with self.db() as c:
@@ -686,7 +686,7 @@ class Store:
                     return None
             if shipment:
                 snapshot = bind_shipment(self, c, user_id, data, shipment['calculated'], cards)
-                data = snapshot['data']
+                data = linked_data(snapshot)
             payload = self._encode_payload(data)
             if record_id:
                 created_at=row[0]
@@ -751,7 +751,7 @@ class Store:
                                  (user_id, str(shipment_id))).fetchone()
             if not existing:
                 return False
-            previous = self._decode_payload(existing[0])['data']['products']
+            previous = self._decode_payload(existing[0]).get('catalogLinks')
             payload = self._encode_payload(bind_shipment(self, c, user_id, data, calculated, cards, previous))
             return c.execute(
                 "UPDATE purchase_shipments SET name=?,payload=? WHERE user_id=? AND id=?",

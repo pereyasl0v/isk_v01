@@ -263,8 +263,8 @@ export default function PurchaseShipments({ editing = false }) {
         <ScrollTable label="Товары поставки" stickyColumn><table>
           <thead><tr><th>Товар</th><th>Артикул</th><th>Количество, шт.</th><th>За штуку</th><th>За партию</th></tr></thead>
           <tbody>{shipment.calculated.products.map(product => <tr key={product.id}>
-            <td>{product.catalogId
-              ? <Link className="shipment-product-link" to={'/products?product='+encodeURIComponent(product.catalogId)}>{product.name}</Link>
+            <td>{shipment.catalogLinks?.[product.id]
+              ? <Link className="shipment-product-link" to={'/products?product='+encodeURIComponent(shipment.catalogLinks[product.id])}>{product.name}</Link>
               : product.name}</td><td>{product.article || "—"}</td><td>{units.format(product.quantity)}</td>
             <td>{money(product[route].costPerUnit)}</td><td>{money(product[route].totalRub)}</td>
           </tr>)}</tbody>

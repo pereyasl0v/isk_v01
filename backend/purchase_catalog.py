@@ -84,16 +84,20 @@ def resolve(line, items, groups, previous):
                       allowNew=not exact)
 
 
-def bind_shipment(store, db, user, draft, calculated, cards, previous=()):
+def bind_shipment(store, db, user, draft, calculated, cards, previous=None):
+    # Keep catalog references alongside the original cost snapshot. Some historical
+    # records contain just names or totals, without item IDs or calculated rows.
+    snapshot = {'data': draft, 'calculated': calculated}
+    if not calculated.get('products'):
+        return snapshot
     revision, data = workspace(store, db, user)
     items = options(data, cards)
     products = data.setdefault('products', {})
     groups, names = data['groups'], data['names']
-    lines, ids = [], {}
+    ids = {}
     changed = False
     # Resolve against a fixed snapshot. Never return an uncommitted ID as a choice.
-    previous_ids = {row['id']: row.get('catalogId') for row in previous}
-    decisions = [resolve(line, items, groups, previous_ids) for line in draft['products']]
+    decisions = [resolve(line, items, groups, previous or {}) for line in draft['products']]
     conflicts = [choice for _, choice in decisions if choice]
     if conflicts:
         raise HTTPException(409, {'message': 'Уточните товары поставки', 'matches': conflicts})
@@ -121,10 +125,15 @@ def bind_shipment(store, db, user, draft, calculated, cards, previous=()):
             meta['aliases'].append(line['name'])
             changed = True
         ids[line['id']] = key
-        lines.append({**line, 'catalogId': key})
     if changed:
         save_workspace(store, db, user, revision, data)
-    return {'data': {**draft, 'products': lines},
-            'calculated': {**calculated, 'products': [
-                {**row, 'catalogId': ids[row['id']]} for row in calculated['products']
-            ]}}
+    snapshot['catalogLinks'] = ids
+    return snapshot
+
+
+def linked_data(snapshot):
+    ids = snapshot.get('catalogLinks')
+    draft = snapshot['data']
+    if not ids:
+        return draft
+    return {**draft, 'products': [{**line, 'catalogId': ids[line['id']]} for line in draft['products']]}

@@ -36,6 +36,7 @@ export function linkChoices(item,all){
  const occupied=item.markets||item.cards.map(card=>card.market);
  return all.filter(g=>{
   if(g.id===item.id||linked(g)||(item.local&&g.local))return false;
+  if(!item.local&&!g.local)return true;
   const markets=g.markets||g.cards.map(card=>card.market);
   return !markets.some(m=>occupied.includes(m));
  }).map(g=>({...g,score:match(item,g)}))
