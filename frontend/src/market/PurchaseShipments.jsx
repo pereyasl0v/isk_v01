@@ -192,7 +192,7 @@ function DeleteShipmentDialog({ item, cancel, deleted }) {
     aria-describedby="delete-warning" onCancel={e => { e.preventDefault(); if (!busy) cancel(); }}>
     <form onSubmit={submit}>
       <header><span><Trash2 size={20}/></span><h2 id="delete-title">Удалить поставку?</h2></header>
-      <p id="delete-warning">Поставка <strong>«{item.name}»</strong> и все её документы будут удалены безвозвратно. Товары и расчёт останутся в ИСК.</p>
+      <p id="delete-warning">Поставка <strong>«{item.name}»</strong> и все её документы будут удалены безвозвратно. Товары без других поставок исчезнут из каталога ИСК. Расчёт сохранится.</p>
       <label htmlFor="delete-password">Пароль от ИСК</label>
       <input ref={input} id="delete-password" type="password" autoComplete="current-password"
         required maxLength={256} disabled={busy} value={password} aria-invalid={!!error}

@@ -183,7 +183,7 @@ def read_catalog(request: Request, date_from: date, date_to: date):
                          'provisional': provisional, 'warning': stocks.get('catalog_error')})
         for card in cards:
             group = data['groups'].get(card['key'], card['key'])
-            card.update(group=group, title=data['names'].get(group), linked=sizes[group] > 1)
+            card.update(group=group, retired=group in data.get('retired', {}), title=data['names'].get(group), linked=sizes[group] > 1)
         products.extend(cards)
     markets = bound_markets(data)
     local = [dict(id=key, name=data['names'][key], markets=markets.get(key, []), **meta)

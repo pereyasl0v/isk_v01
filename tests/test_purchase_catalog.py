@@ -58,7 +58,7 @@ class PurchaseCatalogTest(unittest.TestCase):
         self.assertEqual(result.status_code, 201, result.text)
         return self.client.get('/api/purchase-shipments/'+sid).json()['data']['products'][0]['catalogId']
 
-    def test_only_shipment_creates_card_and_deletion_keeps_it(self):
+    def test_card_exists_until_last_shipment_is_deleted(self):
         calc = self.client.post('/api/preliminary-costs', json=self.body('Шпилькосъёмник')).json()
         self.assertEqual(self.catalog()['products'], [])
         self.assertEqual(self.catalog()['revision'], 0)
@@ -80,9 +80,22 @@ class PurchaseCatalogTest(unittest.TestCase):
             result = self.client.request('DELETE','/api/purchase-shipments/'+sid,
                                          json={'password':'Example-password-2027!'})
             self.assertEqual(result.status_code,200)
-        self.assertEqual(self.client.get('/api/catalog/purchases/'+key).json()['items'], [])
-        self.assertEqual(self.catalog()['products'][0]['name'], 'Инструмент')
-        self.assertEqual(key,self.ship('c','Шпилькосъёмник'))
+            if sid == 'a':
+                self.assertEqual(self.catalog()['products'][0]['name'], 'Инструмент')
+        self.assertEqual(self.client.get('/api/catalog/purchases/'+key).status_code,404)
+        self.assertEqual(self.catalog()['products'], [])
+        self.assertNotEqual(key,self.ship('c',dict(name='Шпилькосъёмник',catalogId=key)))
+
+    def test_edit_and_legacy_cleanup(self):
+        from backend.purchase_catalog import cleanup_legacy_products
+        self.ship('a','Товар','Пробный')
+        self.assertEqual(self.client.put('/api/purchase-shipments/a',json=self.body('Товар')).status_code,200)
+        self.assertEqual([x['name'] for x in self.catalog()['products']], ['Товар'])
+        with self.store.db() as db:
+            db.execute('DELETE FROM purchase_shipments WHERE user_id=?',(self.user,))
+        cleanup_legacy_products(self.store)
+        cleanup_legacy_products(self.store)
+        self.assertEqual(self.catalog()['products'],[])
 
     def test_link_both_after_purchase_and_detach_last_with_documents(self):
         key = self.ship('a','Щипцы')

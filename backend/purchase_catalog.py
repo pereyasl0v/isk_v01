@@ -100,7 +100,13 @@ def bind_shipment(store, db, user, draft, calculated, cards, previous=None, *, h
     if historical:
         decisions = [(historical_match(line, items), None) for line in draft['products']]
     else:
-        decisions = [resolve(line, items, groups, previous or {}) for line in draft['products']]
+        retired = data.get('retired', {})
+        decisions = []
+        for line in draft['products']:
+            key = line.get('catalogId')
+            if key in retired and key not in items:
+                line = {**line, 'catalogId': None}
+            decisions.append(resolve(line, items, groups, previous or {}))
     conflicts = [choice for _, choice in decisions if choice]
     if conflicts:
         raise HTTPException(409, {'message': 'Уточните товары поставки', 'matches': conflicts})
@@ -118,6 +124,7 @@ def bind_shipment(store, db, user, draft, calculated, cards, previous=None, *, h
             groups[listing] = key
             names[key] = names.pop(listing, items[listing]['name'])
         if key not in products:
+            data.get('retired', {}).pop(key, None)
             products[key] = {'article': line.get('article', ''), 'aliases': []}
             changed = True
         meta = products[key]
@@ -207,3 +214,38 @@ def backfill_purchases(store):
         except Exception:
             # One damaged archive must not block other users or the next startup retry.
             logging.getLogger(__name__).exception('Could not link historical purchases')
+
+
+def prune_products(store, db, user):
+    """Remove local products only after their last shipment line disappears."""
+    revision, data = workspace(store, db, user)
+    products = data.get('products', {})
+    unused = set(products)
+    if not unused:
+        return
+    for (raw,) in db.execute('SELECT payload FROM purchase_shipments WHERE user_id=?', (user,)):
+        unused.difference_update(store._decode_payload(raw).get('catalogLinks', {}).values())
+        if not unused:
+            return
+    linked = set(data['groups'].values())
+    for key in unused:
+        del products[key]
+        # Preserve marketplace groups and their shared notes. Old calculations
+        # can still be reused, but must resolve removed IDs by name again.
+        if key not in linked:
+            data['names'].pop(key, None)
+        data.setdefault('retired', {})[key] = True
+    save_workspace(store, db, user, revision, data)
+
+
+def cleanup_legacy_products(store):
+    with store.db() as db:
+        users = db.execute('SELECT user_id FROM catalog_links').fetchall()
+    for (user,) in users:
+        try:
+            with store.db() as db:
+                db.execute('BEGIN IMMEDIATE')
+                prune_products(store, db, user)
+        except Exception:
+            import logging
+            logging.getLogger(__name__).exception('Could not clean up expired purchase links')

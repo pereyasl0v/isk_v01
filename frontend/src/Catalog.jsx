@@ -261,7 +261,7 @@ export default function Catalog({api,updated,refreshing}){
  },[range,api,updated,refreshing,reload]);
  const all=useMemo(()=>groups(data?.cards||[],data?.products||[]),[data]);
  const accounts=useMemo(()=>accountNames(data?.accounts||[]),[data]);
- const rows=useMemo(()=>all.filter(g=>found(g,query)).map(g=>{
+ const rows=useMemo(()=>all.filter(g=>!g.cards.some(c=>c.retired)&&found(g,query)).map(g=>{
   if(market==='unlisted'&&(!g.local||g.markets.length))return null;
   const cards=g.cards.filter(c=>!market||c.market===market);
   return cards.length||(!g.cards.length&&(!market||market==='unlisted'))?{...g,...metrics(cards,mode)}:null;
@@ -278,7 +278,7 @@ export default function Catalog({api,updated,refreshing}){
   dismiss();setReload(n=>n+1);setPage(0);setQuery('');
  }
  return <section className="panel cat">
-  <div className="panel-title"><h3>Товары</h3><span className="badge">{rows.length} из {all.length}{!!data?.cards.length&&' · На площадках '+data.cards.length}</span></div>
+  <div className="panel-title"><h3>Товары</h3><span className="badge">{rows.length} из {all.filter(g=>!g.cards.some(c=>c.retired)).length}{!!data?.cards.length&&' · На площадках '+data.cards.length}</span></div>
   <div className="cat-flex cat-tools">
    <label className="cat-search"><Search size={16}/><input aria-label="Поиск товаров" type="search" value={query} placeholder="Название, артикул, SKU, штрихкод" onChange={e=>{setQuery(e.target.value);setPage(0)}}/></label>
    <select aria-label="Маркетплейс" value={market} onChange={e=>{setMarket(e.target.value);setPage(0)}}>

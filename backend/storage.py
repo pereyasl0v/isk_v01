@@ -753,10 +753,14 @@ class Store:
                 return False
             previous = self._decode_payload(existing[0]).get('catalogLinks')
             payload = self._encode_payload(bind_shipment(self, c, user_id, data, calculated, cards, previous))
-            return c.execute(
+            changed = c.execute(
                 "UPDATE purchase_shipments SET name=?,payload=? WHERE user_id=? AND id=?",
                 (name,payload,str(user_id),str(shipment_id)),
             ).rowcount == 1
+            if changed:
+                from .purchase_catalog import prune_products
+                prune_products(self, c, str(user_id))
+            return changed
 
     def delete_purchase_shipment(self,user_id,shipment_id):
         with self.db() as c:
@@ -764,10 +768,14 @@ class Store:
                 "DELETE FROM purchase_shipment_documents WHERE user_id=? AND shipment_id=?",
                 (str(user_id),str(shipment_id)),
             )
-            return c.execute(
+            changed = c.execute(
                 "DELETE FROM purchase_shipments WHERE user_id=? AND id=?",
                 (str(user_id),str(shipment_id)),
             ).rowcount == 1
+            if changed:
+                from .purchase_catalog import prune_products
+                prune_products(self, c, str(user_id))
+            return changed
 
     def get_purchase_shipment(self,user_id,shipment_id):
         with self.db() as c:

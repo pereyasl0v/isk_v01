@@ -63,8 +63,9 @@ def update_active_job_marker():
 
 @asynccontextmanager
 async def lifespan(app):
-    from .purchase_catalog import backfill_purchases
+    from .purchase_catalog import backfill_purchases, cleanup_legacy_products
     backfill_purchases(store)
+    cleanup_legacy_products(store)
     # A previous container crash may leave an obsolete marker in the volume.
     # Clearing it on startup is safe because no old in-process jobs survive.
     ACTIVE_JOB_MARKER.unlink(missing_ok=True)
