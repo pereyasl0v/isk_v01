@@ -1,6 +1,7 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {ArrowDown,ArrowUp,ChevronDown,Pencil,ExternalLink,Link2,Search,Unlink,X} from 'lucide-react';
 import {Link,useSearchParams} from 'react-router-dom';
+import {displayDate} from './market/receipt.mjs';
 import ProductDetails from './ProductDetails';
 import {accountNames,closedRange,found,groups,marketNames,linked,linkChoices,metrics,num,productLink,shortDate} from './catalog.mjs';
 import './catalog.css';
@@ -128,11 +129,20 @@ function Purchases({api,id}){
  if(error)return <p role="alert">{error}</p>;
  if(!rows)return <p role="status">Загружаем поставки…</p>;
  if(!rows.length)return <p className="cat-note">Нет сохранённых поставок</p>;
- return <div className="cat-purchases">{rows.map(row=>
-  <Link key={row.id+':'+row.line} to={'/purchase-shipments/'+encodeURIComponent(row.id)}>
-   <span><b>{row.name}</b><small>{new Date(row.created).toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'})}</small></span>
-   <span>{num(row.quantity)} шт.</span><b>{num(row.cost)} ₽/шт.</b>
-  </Link>)}</div>;
+ return <div className="cat-purchases">{rows.map(row=>{
+  const actual=row.actual;
+  const cost=actual?actual.costPerUnit:row.cost;
+  const details=actual?[
+   displayDate(row.receivedOn),
+   actual.difference!==0&&('Расхождение '+(actual.difference>0?'+':'')+num(actual.difference)),
+   actual.defective>0&&('Брак '+num(actual.defective))
+  ].filter(Boolean).join(' · '):'В пути';
+  return <Link key={row.id+':'+row.line} to={'/purchase-shipments/'+encodeURIComponent(row.id)}>
+   <span><b>{row.name}</b><small>{details}</small></span>
+   <span>{num(actual?actual.good:row.quantity)} шт.<small>{actual?'Годных':'Заказано'}</small></span>
+   <b>{cost==null?'—':num(cost)+' ₽/шт.'}</b>
+  </Link>;
+ })}</div>;
 }
 
 function ProductDialog({item,all,accounts,days,close,save,initialTab,mode,setMode,api}){

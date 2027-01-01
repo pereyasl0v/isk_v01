@@ -198,3 +198,78 @@ class PurchaseCatalogTest(unittest.TestCase):
         self.assertEqual(match('Заколка лисий взгляд','Заколка Лисий взгляд лифтинг эффект'),'0')
         self.assertEqual(match('Кольцемер','Кольцемер, пальцемер, инструмент для измерения колец'),'0')
         self.assertEqual(match('Щипцы СВП','Щипцы СВП белые','Щипцы СВП синие'),None)
+
+    def test_receipt_shortage_and_excess_stay_in_their_own_shipments(self):
+        path = '/api/purchase-shipments/'
+        for sid, ordered, received, day in [('first',1500,900,'2024-07-26'),('next',400,1000,'2024-11-15')]:
+            body = self.body(dict(name='Уменьшитель кольца', unitPriceYuan=2))
+            body['data']['products'][0]['quantity'] = ordered
+            self.assertEqual(self.client.post(path[:-1],json=dict(request_id=sid,**body)).status_code,201)
+            before = self.client.get(path+sid).json()
+            key = before['data']['products'][0]['catalogId']
+            receipt = dict(receivedOn=day,lines={'0':dict(received=received,defective=0)})
+            result = self.client.put(path+sid+'/receipt',json=dict(revision=0,receipt=receipt))
+            self.assertEqual(result.status_code,200,result.text)
+            after = self.client.get(path+sid).json()
+            self.assertEqual(after['calculated'],before['calculated'])
+            self.assertEqual(after['receipt']['status'],'discrepancy')
+            line = after['receipt']['lines']['0']
+            self.assertEqual(line['difference'], received-ordered)
+            self.assertEqual(line['good'],received)
+            total = before['calculated']['products'][0]['route1']['totalRub']
+            self.assertGreater(total,0)
+            self.assertAlmostEqual(line['costPerUnit']*received,total)
+        history = self.client.get('/api/catalog/purchases/'+key).json()['items']
+        self.assertEqual(sorted((r['receivedOn'],r['actual']['difference']) for r in history),
+                         [('2024-07-26',-600),('2024-11-15',600)])
+        self.assertEqual(sum(r['actual']['good'] for r in history),1900)
+
+    def test_receipt_edit_defects_recost_and_reset(self):
+        path = '/api/purchase-shipments/a'
+        key = self.ship('a',dict(name='Щипцы',unitPriceYuan=3),'Шнур')
+        def receive(revision, *pairs):
+            lines = {str(i):dict(received=r,defective=d) for i,(r,d) in enumerate(pairs)}
+            receipt = dict(receivedOn='2024-01-02',lines=lines) if pairs else None
+            return self.client.put(path+'/receipt',json=dict(revision=revision,receipt=receipt))
+        self.assertIsNone(self.client.get('/api/purchase-shipments').json()['items'][0]['receipt'])
+        self.assertEqual(receive(0,(8,0),(8,0)).json()['receipt']['status'],'accepted')
+        self.assertEqual(receive(0).status_code,409)
+        receipt = receive(1,(6,3),(10,0)).json()['receipt']
+        self.assertEqual(receipt['status'],'discrepancy')
+        self.assertEqual(receipt['good'],13)
+        self.assertEqual(receipt['lines']['0']['difference'],-2)
+        receipt = receive(2,(8,1),(8,8)).json()['receipt']
+        self.assertEqual(receipt['status'],'discrepancy')
+        self.assertEqual(receipt['lines']['0']['difference'],0)
+        self.assertIsNone(receipt['lines']['1']['costPerUnit'])
+        summary = self.client.get('/api/purchase-shipments').json()['items'][0]['receipt']
+        self.assertEqual((summary['good'],summary['defective']),(7,9))
+        self.assertNotIn('lines',summary)
+        record = self.client.get(path).json()
+        record['data']['products'][0]['unitPriceYuan'] = 5
+        self.assertEqual(self.client.put(path,json=record).status_code,200)
+        after = self.client.get(path).json()
+        total = after['calculated']['products'][0]['route1']['totalRub']
+        self.assertAlmostEqual(after['receipt']['lines']['0']['costPerUnit'],total/7)
+        self.assertEqual(receive(3).status_code,409)
+        record['data']['products'].pop()
+        self.assertEqual(self.client.put(path,json=record).status_code,422)
+        self.assertEqual(receive(4).status_code,200)
+        self.assertNotIn('receipt',self.client.get(path).json())
+        self.assertIsNone(self.client.get('/api/catalog/purchases/'+key).json()['items'][0]['actual'])
+        self.assertEqual(self.client.put(path,json=record).status_code,200)
+
+    def test_receipt_rejects_bad_counts_dates_and_other_users(self):
+        self.ship('a','Товар')
+        path = '/api/purchase-shipments/a/receipt'
+        def submit(r=1,d=0,key='0',day='2024-01-02'):
+            receipt = dict(receivedOn=day,lines={key:dict(received=r,defective=d)})
+            return self.client.put(path,json=dict(revision=0,receipt=receipt))
+        for args in [dict(r=-1),dict(d=2),dict(d=-1),dict(r=1.5),dict(d=True),dict(key='other'),
+                     dict(day='2099-12-01'),dict(day='2024-02-31')]:
+            self.assertEqual(submit(**args).status_code,422,args)
+        result = submit(0).json()['receipt']
+        self.assertEqual(result['good'],0)
+        self.assertIsNone(result['lines']['0']['costPerUnit'])
+        self.login('other')
+        self.assertEqual(submit().status_code,404)

@@ -1,7 +1,8 @@
+import ShipmentReceipt, { Difference, ReceiptSummary, Status } from "./ShipmentReceipt";
 import ScrollTable from "../ScrollTable";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight, Calculator, CalendarDays, Download, FileText, Package, Paperclip, Pencil, Trash2, Truck, Upload } from "lucide-react";
+import { ArrowLeft, ArrowRight, Calculator, CalendarDays, Download, FileText, Package, Paperclip, PackageCheck, Pencil, Trash2, Truck, Upload } from "lucide-react";
 import MarketCalculator, { money, request, routeNames } from "./MarketCalculator";
 
 const basePath = "/purchase-shipments";
@@ -208,14 +209,18 @@ function DeleteShipmentDialog({ item, cancel, deleted }) {
   </dialog>;
 }
 
-function ShipmentActions({ item, onDelete }) {
-  return <div className="shipment-actions">
-    <Link className="mc-button mc-button-light" to={shipmentPath(item.id) + "/edit"}>
-      <Pencil size={15} /> Редактировать
+function ShipmentActions({ item, onDelete, onReceive, compact = false }) {
+  return <div className={"shipment-actions"+(compact?" compact":"")}>
+    <button type="button" className={"mc-button receipt-open "+(item.receipt?"mc-button-light":"mc-button-primary")}
+      onClick={() => onReceive(item)}>
+      <PackageCheck size={16}/> {item.receipt ? (compact?"Приёмка":"Изменить приёмку") : (compact?"Принять":"Принять поставку")}
+    </button>
+    <Link className="mc-button mc-button-light" to={shipmentPath(item.id) + "/edit"} title="Редактировать" aria-label="Редактировать">
+      <Pencil size={15} /> <span>Редактировать</span>
     </Link>
     <button type="button" className="mc-button shipment-delete"
       onClick={() => onDelete(item)} aria-label={"Удалить поставку «" + item.name + "»"}>
-      <Trash2 size={15} /> Удалить
+      <Trash2 size={15} /> <span>Удалить</span>
     </button>
   </div>;
 }
@@ -226,10 +231,29 @@ export default function PurchaseShipments({ editing = false }) {
   const path = shipmentId ? shipmentPath(shipmentId) : basePath;
   const [response, setResponse] = useState(null);
   const [pending, setPending] = useState(null);
+  const [receiving, setReceiving] = useState(null);
+  function openReceipt(item) { setReceiving({path,item}); }
+  function savedReceipt(result) {
+    setReceiving(null);
+    setResponse(previous => {
+      if (previous?.path !== path) return previous;
+      if (shipmentId) return {...previous, data:result};
+      const items = previous.data.items.map(row => {
+        if (row.id !== result.id) return row;
+        const {data, calculated, name, receipt} = result;
+        const route = data.selectedRoute;
+        const summary = calculated.summary[route];
+        return {...row, name, receipt, route, total:summary.totalRub, quantity:summary.totalQuantity,
+          departureDate:data.departureDate, southGatesArrivalDate:data.southGatesArrivalDate, spbArrivalDate:data.spbArrivalDate};
+      });
+      return {...previous,data:{items}};
+    });
+  }
 
   useEffect(() => {
     let active = true;
     setPending(null);
+    setReceiving(null);
     request(path).then(
       data => { if (active) setResponse({ path, editing, data }); },
       error => { if (active) setResponse({ path, editing, error: error.message }); },
@@ -242,6 +266,7 @@ export default function PurchaseShipments({ editing = false }) {
   const items = current?.data?.items;
   const route = shipment?.data.selectedRoute;
   const total = shipment?.calculated.summary[route];
+  const receipt = shipment?.receipt;
 
   function deleted(item) {
     setPending(null);
@@ -257,13 +282,14 @@ export default function PurchaseShipments({ editing = false }) {
     <div className="shipment-heading">
       <div>
         {shipmentId && <Link className="shipment-back" to={basePath}><ArrowLeft size={15} /> Все поставки</Link>}
-        <h1>{shipment?.name || "Поставки"}</h1>
+        <div className="receipt-heading"><h1>{shipment?.name || "Поставки"}</h1>{shipment&&<Status receipt={receipt}/>}</div>
       </div>
-      {shipment && <ShipmentActions item={shipment} onDelete={item => setPending({ path, item })} />}
+      {shipment && <ShipmentActions item={shipment} onReceive={openReceipt} onDelete={item => setPending({ path, item })} />}
       {!shipmentId && <Link className="mc-button mc-button-light" to="/market-calculator"><Calculator size={16} /> Перейти к расчётам</Link>}
     </div>
     {!current && <p role="status">Загружаем…</p>}
     {current?.error && <p className="mc-alert mc-alert-error" role="alert">{current.error}</p>}
+    {receiving?.path === path && <ShipmentReceipt item={receiving.item} close={()=>setReceiving(null)} saved={savedReceipt}/>}
     {pending?.path === path && <DeleteShipmentDialog item={pending.item} cancel={() => setPending(null)} deleted={deleted}/>}
     {items?.length === 0 && <div className="shipment-empty">
       <Package size={30} /><h2>Поставок пока нет</h2>
@@ -277,16 +303,18 @@ export default function PurchaseShipments({ editing = false }) {
             <Link className="shipment-title" to={shipmentPath(item.id)}>{item.name}</Link>
             <p>{routeNames[item.route]}</p>
           </div>
+          <Status receipt={item.receipt}/>
         </div>
         <dl className="shipment-stats">
-          <div><dt>Количество</dt><dd>{units.format(item.quantity)} шт.</dd></div>
+          <div><dt>Заказано</dt><dd>{units.format(item.quantity)} шт.</dd></div>
           <div><dt>Стоимость партии</dt><dd>{money(item.total)}</dd></div>
         </dl>
+        <ReceiptSummary receipt={item.receipt}/>
         <ShipmentDates data={item} route={item.route}/>
         <span className="shipment-document-count"><Paperclip size={14} /> {item.documents_count || 0} документов</span>
         <div className="shipment-card-footer">
           <Link className="shipment-open" to={shipmentPath(item.id)}>Открыть <ArrowRight size={15} /></Link>
-          <ShipmentActions item={item} onDelete={item => setPending({ path, item })} />
+          <ShipmentActions compact item={item} onReceive={openReceipt} onDelete={item => setPending({ path, item })} />
         </div>
       </li>)}
     </ul>}
@@ -298,18 +326,33 @@ export default function PurchaseShipments({ editing = false }) {
             <ShipmentDates data={shipment.data} route={route}/>
           </div>
           <dl className="shipment-stats">
-            <div><dt>Количество</dt><dd>{units.format(total.totalQuantity)} шт.</dd></div>
+            <div><dt>Заказано</dt><dd>{units.format(total.totalQuantity)} шт.</dd></div>
             <div><dt>Стоимость партии</dt><dd>{money(total.totalRub)}</dd></div>
           </dl>
         </div>
-        <ScrollTable label="Товары поставки" stickyColumn><table>
-          <thead><tr><th>Товар</th><th>Артикул</th><th>Количество, шт.</th><th>За штуку</th><th>За партию</th></tr></thead>
-          <tbody>{shipment.calculated.products.map(product => <tr key={product.id}>
-            <td>{shipment.catalogLinks?.[product.id]
-              ? <Link className="shipment-product-link" to={'/products?product='+encodeURIComponent(shipment.catalogLinks[product.id])}>{product.name}</Link>
-              : product.name}</td><td>{product.article || "—"}</td><td>{units.format(product.quantity)}</td>
-            <td>{money(product[route].costPerUnit)}</td><td>{money(product[route].totalRub)}</td>
-          </tr>)}</tbody>
+        <ReceiptSummary receipt={receipt}/>
+        <ScrollTable label="Товары поставки" stickyColumn><table className={receipt?"receipt-details received":"receipt-details"}>
+          <thead><tr><th>Товар</th>{!receipt&&<th>Артикул</th>}<th>Заказано</th>
+            {receipt&&<><th>Получено</th><th>Брак</th><th>Расхождение</th><th>Годных</th></>}
+            <th>{receipt?"За годную шт.":"За штуку"}</th><th>За партию</th></tr></thead>
+          <tbody>{shipment.calculated.products.map(product => {
+            const actual = receipt?.lines[product.id];
+            const cost = actual ? actual.costPerUnit : product[route].costPerUnit;
+            return <tr key={product.id}>
+              <td>{shipment.catalogLinks?.[product.id]
+                ? <Link className="shipment-product-link" to={'/products?product='+encodeURIComponent(shipment.catalogLinks[product.id])}>{product.name}</Link>
+                : product.name}{actual&&product.article&&<small>{product.article}</small>}</td>
+              {!actual&&<td>{product.article || "—"}</td>}
+              <td data-label="Заказано">{units.format(product.quantity)}</td>
+              {actual&&<>
+                <td data-label="Получено">{units.format(actual.received)}</td>
+                <td data-label="Брак" className={actual.defective?"receipt-defect":""}>{units.format(actual.defective)}</td>
+                <td data-label="Расхождение"><Difference value={actual.difference}/></td>
+                <td data-label="Годных"><b>{units.format(actual.good)}</b></td>
+              </>}
+              <td data-label="За годную шт.">{cost==null?"—":money(cost)}</td><td data-label="За партию">{money(product[route].totalRub)}</td>
+            </tr>;
+          })}</tbody>
         </table></ScrollTable>
       </section>
       <ShipmentDocuments shipmentId={shipment.id} />

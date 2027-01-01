@@ -34,6 +34,7 @@ from .catalog import router as catalog_router
 from .product_documents import router as product_documents_router
 from .analytics_export import router as analytics_export_router
 from .purchase_shipment_documents import router as purchase_shipment_documents_router
+from .purchase_receipts import router as purchase_receipts_router
 from .barcode_archive import router as barcode_archive_router
 from .expense_documents import router as expense_documents_router
 from .costing import clean_workspace, parse_legacy_xlsx, calculate_workspace
@@ -125,6 +126,7 @@ app.include_router(product_documents_router)
 app.include_router(catalog_router)
 app.include_router(analytics_export_router)
 app.include_router(purchase_shipment_documents_router)
+app.include_router(purchase_receipts_router)
 app.include_router(barcode_archive_router)
 app.include_router(expense_documents_router)
 

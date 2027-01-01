@@ -158,8 +158,11 @@ def purchases(product_id: str, request: Request):
             route = snapshot['data']['selectedRoute']
             for row in snapshot['calculated']['products']:
                 if links.get(row['id']) == product_id:
+                    receipt = snapshot.get('receipt')
+                    actual = receipt['lines'][row['id']] if receipt else None
                     rows.append(dict(id=sid, line=row['id'], name=name, created=created,
-                                     quantity=row['quantity'], cost=row[route]['costPerUnit']))
+                                     quantity=row['quantity'], cost=row[route]['costPerUnit'],
+                                     receivedOn=receipt['receivedOn'] if receipt else None, actual=actual))
     return {'items': rows}
 
 

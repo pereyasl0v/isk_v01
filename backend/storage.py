@@ -733,7 +733,9 @@ class Store:
             snapshot=self._decode_payload(payload)
             route=snapshot["data"]["selectedRoute"]
             summary=snapshot["calculated"]["summary"][route]
+            receipt = snapshot.get('receipt')
             items.append({"id":shipment_id,"name":name,"created_at":created_at,
+                          "receipt":{k:v for k,v in receipt.items() if k != 'lines'} if receipt else None,
                           "route":route,"quantity":summary["totalQuantity"],"total":summary["totalRub"],
                           "documents_count":documents_count,
                           "departureDate":snapshot["data"].get("departureDate"),
@@ -751,8 +753,11 @@ class Store:
                                  (user_id, str(shipment_id))).fetchone()
             if not existing:
                 return False
-            previous = self._decode_payload(existing[0]).get('catalogLinks')
-            payload = self._encode_payload(bind_shipment(self, c, user_id, data, calculated, cards, previous))
+            from .purchase_receipts import preserve_receipt
+            previous = self._decode_payload(existing[0])
+            updated = bind_shipment(self, c, user_id, data, calculated, cards, previous.get('catalogLinks'))
+            preserve_receipt(previous, updated)
+            payload = self._encode_payload(updated)
             changed = c.execute(
                 "UPDATE purchase_shipments SET name=?,payload=? WHERE user_id=? AND id=?",
                 (name,payload,str(user_id),str(shipment_id)),
