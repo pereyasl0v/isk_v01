@@ -6,9 +6,10 @@ const codes = item => [item.article, ...item.markets].filter(Boolean).join(' · 
 export default function ProductNameInput({value, catalogId, onChange, names}) {
  const id=useId();
  const field=useRef(null);
+ const [query,setQuery]=useState(null);
  const [open,setOpen]=useState(false);
  const [active,setActive]=useState(-1);
- const {matches,selected,exact}=suggestions(names,value,catalogId);
+ const {matches,selected,exact}=suggestions(names,query ?? value,catalogId);
  const visible=open&&matches.length>0;
  useEffect(()=>{
   if(visible && field.current.getBoundingClientRect().bottom+140>window.innerHeight)
@@ -20,6 +21,7 @@ export default function ProductNameInput({value, catalogId, onChange, names}) {
   if(visible && index>=0)document.getElementById(id+'-option-'+index)?.scrollIntoView({block:'nearest'});
  },[visible,index,id]);
  function choose(item) {
+  setQuery(null);
   onChange(item.name,item.id);
   setOpen(false);
   setActive(-1);
@@ -29,12 +31,12 @@ export default function ProductNameInput({value, catalogId, onChange, names}) {
   <input ref={field} id={id} type="text" role="combobox" aria-autocomplete="list" aria-expanded={visible}
    aria-controls={visible?id+'-list':undefined} aria-activedescendant={visible&&index>=0?id+'-option-'+index:undefined}
    autoComplete="off" maxLength={300}
-   placeholder="Например, Щипцы СВП" value={value}
-   onFocus={()=>{setOpen(true);setActive(-1)}} onBlur={()=>setOpen(false)}
-   onChange={event=>{onChange(event.target.value);setOpen(true);setActive(-1);}}
+   placeholder="Например, Щипцы СВП" value={query ?? selected?.name ?? value}
+   onFocus={e=>{if(catalogId)e.target.select();setOpen(true);setActive(-1)}} onBlur={()=>{setOpen(false);setQuery(null)}}
+   onChange={event=>{if(catalogId)setQuery(event.target.value);else onChange(event.target.value);setOpen(true);setActive(-1);}}
    onKeyDown={event=>{
     if(event.nativeEvent.isComposing)return;
-    if(event.key==='Escape'){event.preventDefault();setOpen(false);return;}
+    if(event.key==='Escape'){event.preventDefault();setQuery(null);setOpen(false);return;}
     if((event.key==='ArrowDown'||event.key==='ArrowUp')&&matches.length){
      event.preventDefault();
      setOpen(true);
@@ -46,7 +48,9 @@ export default function ProductNameInput({value, catalogId, onChange, names}) {
      choose(matches[index]);
     }
    }}/>
-  {selected&&selected.name!==value&&<small>ИСК · {selected.name}</small>}
+  {catalogId&&<button type="button" className="mc-clear-selection" title="Сменить товар"
+   aria-label="Сменить товар" onPointerDown={e=>e.preventDefault()}
+   onClick={()=>{onChange("");setQuery(null);setActive(-1);field.current.focus()}}>×</button>}
   {visible&&<div className="mc-name-suggestions">
    <ul id={id+'-list'} role="listbox" aria-label="Товары ИСК и архив расчётов">
     {matches.map((item,i)=><li id={id+'-option-'+i} key={item.id||'history:'+item.name} role="option" aria-selected={i===index}

@@ -146,6 +146,7 @@ class Store:
                 name TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL,
                 PRIMARY KEY(user_id,id),
                 FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE)""")
+            c.execute("CREATE INDEX IF NOT EXISTS purchase_shipments_calc ON purchase_shipments(user_id,calculation_id)")
             c.execute("CREATE INDEX IF NOT EXISTS purchase_shipments_date ON purchase_shipments(user_id,created_at,id)")
             c.execute("""CREATE TABLE IF NOT EXISTS purchase_shipment_documents (
                 id TEXT PRIMARY KEY, user_id TEXT NOT NULL, shipment_id TEXT NOT NULL,
@@ -589,29 +590,24 @@ class Store:
                 'products':data.get('products',[]),'shipments':data.get('shipments',[])}
 
     def list_preliminary_costs(self,user_id,query='',limit=200):
-        normalized=unicodedata.normalize('NFKC',str(query or '')).casefold().strip()
-        safe_limit=max(1,min(int(limit),500))
-        with self.db() as c:
-            if normalized:
-                escaped=normalized.replace('!','!!').replace('%','!%').replace('_','!_')
-                rows=c.execute(
-                    """SELECT id,name,created_at,updated_at
-                       FROM preliminary_cost_calculations
-                       WHERE user_id=? AND search_name LIKE ? ESCAPE '!'
-                       ORDER BY updated_at DESC,id DESC LIMIT ?""",
-                    (str(user_id),'%'+escaped+'%',safe_limit)
-                ).fetchall()
-            else:
-                rows=c.execute(
-                    """SELECT id,name,created_at,updated_at
-                       FROM preliminary_cost_calculations WHERE user_id=?
-                       ORDER BY updated_at DESC,id DESC LIMIT ?""",
-                    (str(user_id),safe_limit)
-                ).fetchall()
-        return [
-            {'id':row[0],'name':row[1],'created_at':row[2],'updated_at':row[3]}
-            for row in rows
-        ]
+        from .purchase_catalog import archive_view, normalized, workspace
+        query = normalized(query)
+        limit = max(1, min(int(limit), 500))
+        result = []
+        with self.db() as db:
+            _, catalog = workspace(self, db, user_id)
+            rows = db.execute("""SELECT id,name,created_at,updated_at,payload,search_name
+                                 FROM preliminary_cost_calculations WHERE user_id=?
+                                 ORDER BY updated_at DESC,id DESC""", (str(user_id),))
+            for key, title, created, updated, raw, search in rows:
+                title, draft = archive_view(self, db, user_id, catalog, key, title, self._decode_payload(raw))
+                if query and query not in normalized(search) and query not in normalized(title) and not any(
+                        query in normalized(p.get('name')) for p in draft['products']):
+                    continue
+                result.append(dict(id=key, name=title, created_at=created, updated_at=updated))
+                if len(result) >= limit:
+                    break
+        return result
 
     def preliminary_product_names(self,user_id):
         with self.db() as c:
@@ -643,14 +639,17 @@ class Store:
                    FROM preliminary_cost_calculations WHERE id=? AND user_id=?''',
                 (str(record_id),str(user_id))
             ).fetchone()
-        if not row:
-            return None
-        try:
-            data=self._decode_payload(row[4])
-        except (ValueError,TypeError):
-            data={}
+            if not row:
+                return None
+            try:
+                data=self._decode_payload(row[4])
+            except (ValueError,TypeError):
+                data={}
+            from .purchase_catalog import archive_view, workspace
+            _, catalog = workspace(self, c, user_id)
+            title, data = archive_view(self, c, user_id, catalog, row[0], row[1], data)
         return {
-            'id':row[0],'name':row[1],'created_at':row[2],
+            'id':row[0],'name':title,'created_at':row[2],
             'updated_at':row[3],'data':data,
         }
 

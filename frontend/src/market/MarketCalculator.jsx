@@ -1,5 +1,5 @@
 import ProductNameInput, { MatchDialog } from "./ProductNameInput";
-import { applyChoices, nameOptions } from "./product-names.mjs";
+import { applyChoices, currentDraft, nameOptions } from "./product-names.mjs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
@@ -108,9 +108,10 @@ function Breakdown({ product, route, showProductTotals }) {
 }
 
 export default function MarketCalculator({ shipment } = {}) {
-  const [draft, setDraft] = useState(() => shipment?.data ?? createDraft());
+  const [rawDraft, setDraft] = useState(() => shipment?.data ?? createDraft());
   const [matches, setMatches] = useState(null);
   const [productNames, setProductNames] = useState([]);
+  const draft = useMemo(() => currentDraft(rawDraft, productNames), [rawDraft, productNames]);
   const [productNamesError, setProductNamesError] = useState("");
   const [namesRetry, setNamesRetry] = useState(0);
   const [shipmentName, setShipmentName] = useState(shipment?.name ?? "");
@@ -133,11 +134,17 @@ export default function MarketCalculator({ shipment } = {}) {
 
   useEffect(() => {
     let active = true;
-    request("/preliminary-costs/product-names").then(
-      result => { if (active) { setProductNames(nameOptions(result)); setProductNamesError(""); } },
-      () => { if (active) setProductNamesError("Не удалось загрузить подсказки названий."); },
-    );
-    return () => { active = false; };
+    let version = 0;
+    function refreshNames() {
+      const current = ++version;
+      request("/preliminary-costs/product-names").then(
+        result => { if (active && current === version) { setProductNames(nameOptions(result)); setProductNamesError(""); } },
+        () => { if (active && current === version) setProductNamesError("Не удалось загрузить подсказки названий."); },
+      );
+    }
+    refreshNames();
+    window.addEventListener("focus", refreshNames);
+    return () => { active = false; window.removeEventListener("focus", refreshNames); };
   }, [namesRetry]);
 
   useEffect(() => {

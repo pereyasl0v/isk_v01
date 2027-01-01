@@ -273,3 +273,39 @@ class PurchaseCatalogTest(unittest.TestCase):
         self.assertIsNone(result['lines']['0']['costPerUnit'])
         self.login('other')
         self.assertEqual(submit().status_code,404)
+
+    def test_rename_follows_id_in_receipt_shipment_and_calculation(self):
+        old = 'СВП щипцы для системы выравнивания плитки'
+        key = self.ship('a',old)
+        path = '/api/purchase-shipments/a'
+        archive = '/api/preliminary-costs'
+        body = self.body(dict(name=old,catalogId=key))
+        body['name'] = old
+        calc = self.client.post(archive,json=body).json()
+        separate = self.client.post(archive,json=self.body(old)).json()
+        self.edit('rename',key,name='Щипцы СВП')
+        found = self.client.get(archive,params={'q':'Щипцы СВП'}).json()['items']
+        self.assertIn((calc['id'],'Щипцы СВП'),[(r['id'],r['name']) for r in found])
+        self.assertNotIn(separate['id'],[r['id'] for r in found])
+        receipt = dict(receivedOn='2024-01-02',lines={'0':dict(received=7,defective=1)})
+        for record in [self.client.get(path).json(),self.client.get(archive+'/'+calc['id']).json(),
+                       self.client.put(path+'/receipt',json=dict(revision=0,receipt=receipt)).json()]:
+            line = record['data']['products'][0]
+            self.assertEqual((line['catalogId'],line['name']),(key,'Щипцы СВП'))
+            self.assertEqual(record['calculated']['products'][0]['name'],'Щипцы СВП')
+        self.assertEqual(self.store.get_purchase_shipment(self.user,'a')['data']['products'][0]['name'],old)
+        self.assertEqual(self.client.get(path).json()['receipt']['good'],6)
+
+    def test_legacy_calculation_matches_only_its_original_line(self):
+        key = self.ship('a','Щипцы')
+        record = self.store.list_preliminary_costs(self.user)[0]['id']
+        with self.store.db() as db:
+            draft = self.body('Щипцы','Щипцы')['data']
+            db.execute('UPDATE preliminary_cost_calculations SET payload=? WHERE id=?',
+                       (self.store._encode_payload(draft),record))
+        self.edit('rename',key,name='Щипцы СВП')
+        rows = self.store.get_preliminary_cost(self.user,record)['data']['products']
+        self.assertEqual(rows[0]['catalogId'],key)
+        self.assertEqual(rows[0]['name'],'Щипцы СВП')
+        self.assertNotIn('catalogId',rows[1])
+        self.assertEqual(rows[1]['name'],'Щипцы')

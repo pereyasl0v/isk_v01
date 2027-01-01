@@ -489,8 +489,8 @@ def purchase_shipments_get(shipment_id:str,request:Request):
     shipment=store.get_purchase_shipment(auth["user_id"],shipment_id)
     if not shipment:
         raise HTTPException(404,"Поставка не найдена.")
-    from .purchase_catalog import linked_data
-    return {**shipment, "data": linked_data(shipment)}
+    from .purchase_catalog import shipment_view
+    return shipment_view(store, auth["user_id"], shipment)
 
 
 @app.put('/api/purchase-shipments/{shipment_id}')

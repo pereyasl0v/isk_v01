@@ -391,3 +391,7 @@
 .mc .shipment-confirm .confirm-delete:hover:not(:disabled){background:#982922}
 .mc .shipment-confirm .confirm-delete:disabled{opacity:.48;cursor:not-allowed}
 @media(max-width:390px){.shipment-confirm form{padding:18px}.shipment-confirm footer button{width:100%}}
+
+.mc .mc-product-name-field:has(.mc-clear-selection) input{padding-right:40px}
+.mc .mc-product-name-field .mc-clear-selection{position:absolute;bottom:2px;right:3px;min-height:0;width:36px;height:36px;padding:0;border:0;background:transparent;color:#50685b;font-size:20px}
+.mc .mc-product-name-field .mc-clear-selection:hover{color:#154c37;background:#e6f4eb}

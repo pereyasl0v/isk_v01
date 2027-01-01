@@ -5,7 +5,7 @@ export function nameOptions({catalog = [], names = []}) {
   ...item, title: normalize(item.name),
   terms: [item.name, ...item.aliases, item.article].filter(Boolean).map(normalize),
  }));
- const seen = new Set(options.map(item => item.title));
+ const seen = new Set(options.flatMap(item => [item.title, ...item.aliases.map(normalize)]));
  for (const name of names) {
   const title = normalize(name);
   if (!title || seen.has(title)) continue;
@@ -34,4 +34,16 @@ export function suggestions(options, value, catalogId) {
 export function applyChoices(draft, choices) {
  return {...draft, products:draft.products.map(line => choices.has(line.id)
   ? {...line,catalogId:choices.get(line.id)} : line)};
+}
+
+export function currentDraft(draft, options) {
+ const byId = new Map(options.filter(item => item.id).map(item => [item.id,item.name]));
+ let changed = false;
+ const products = draft.products.map(row => {
+  const name = byId.get(row.catalogId);
+  if (!name || name === row.name) return row;
+  changed = true;
+  return {...row,name};
+ });
+ return changed ? {...draft,products} : draft;
 }

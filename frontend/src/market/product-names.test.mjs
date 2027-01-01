@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {nameOptions,suggestions,applyChoices} from './product-names.mjs';
+import {nameOptions,suggestions,applyChoices,currentDraft} from './product-names.mjs';
 import {groups,metrics,linkChoices,found} from '../catalog.mjs';
 
 const local = {id:'isk',name:'Щипцы для плитки',article:'SVP',aliases:['Щипцы СВП'],markets:[]};
@@ -8,7 +8,8 @@ const wb = {market:'wb',id:'1',key:'wb:a:1',group:'wb:a:1',name:'Щипцы СВ
 const oz = {market:'ozon',id:'2',key:'account:b:2',group:'account:b:2',name:'Щипцы'};
 test('history and catalog matches are distinguished, ranked and deduplicated',()=>{
  const options=nameOptions({names:['Щипцы  для плитки','Щипцы СВП','Шпилькосъёмник'],catalog:[local]});
- assert.equal(options.length,3);
+ assert.equal(options.length,2);
+ assert.equal(suggestions(options,"щипцы свп").matches[0].id,local.id);
  assert.equal(suggestions(options,'щипцы свп').exact.id,local.id);
  assert.equal(suggestions(options,'SVP').matches[0].id,local.id);
  assert.equal(suggestions(options,'шпилькосъемник').exact.name,'Шпилькосъёмник');
@@ -38,4 +39,15 @@ test('only the remaining free marketplace can be attached, including when a sour
  assert.deepEqual(linkChoices(list[0],list).map(g=>g.id),[oz.group]);
  const complete={...list[0],markets:['wb','ozon']};
  assert.deepEqual(linkChoices(complete,list),[]);
+});
+
+test('rename follows only the selected ID, even when labels coincide',()=>{
+ const rows=[{name:"Щипцы СВП",catalogId:local.id,quantity:55},{name:"Щипцы СВП"}];
+ const draft={products:rows};
+ const options=nameOptions({catalog:[local]});
+ const next=currentDraft(draft,options);
+ assert.deepEqual(next.products[0],{...rows[0],name:local.name});
+ assert.equal(next.products[1],rows[1]);
+ assert.equal(currentDraft(next,options),next);
+ assert.equal(currentDraft(draft,[]),draft);
 });

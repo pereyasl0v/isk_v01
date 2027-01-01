@@ -73,7 +73,7 @@ def preserve_receipt(previous, updated):
 @router.put('/api/purchase-shipments/{shipment_id}/receipt')
 def save_receipt(shipment_id: str, body: ReceiptChange, request: Request):
     from . import main
-    from .purchase_catalog import linked_data
+    from .purchase_catalog import shipment_view
     user = main.authenticated(request)['user_id']
     store = main.store
     with store.db() as db:
@@ -97,4 +97,4 @@ def save_receipt(shipment_id: str, body: ReceiptChange, request: Request):
         snapshot['revision'] = body.revision + 1
         db.execute('UPDATE purchase_shipments SET payload=? WHERE user_id=? AND id=?',
                    (store._encode_payload(snapshot), user, shipment_id))
-    return {**snapshot, 'id': shipment_id, 'name': row[0], 'created_at': row[1], 'data': linked_data(snapshot)}
+    return shipment_view(store, user, {**snapshot, 'id': shipment_id, 'name': row[0], 'created_at': row[1]})

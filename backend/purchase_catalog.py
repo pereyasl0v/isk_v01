@@ -249,3 +249,54 @@ def cleanup_legacy_products(store):
         except Exception:
             import logging
             logging.getLogger(__name__).exception('Could not clean up expired purchase links')
+
+
+def current_products(draft, catalog, legacy=None):
+    """Resolve labels by stable ID without modifying saved purchase snapshots."""
+    rows = []
+    for row in draft.get('products', []):
+        key = row.get('catalogId')
+        if not key and legacy:
+            key = legacy.get((row.get('id'), normalized(row.get('name'))))
+        key = catalog['groups'].get(key, key)
+        name = catalog['names'].get(key)
+        rows.append({**row, 'name': name, 'catalogId': key} if name else row)
+    return {**draft, 'products': rows}
+
+
+def shipment_view(store, user, snapshot):
+    with store.db() as db:
+        _, catalog = workspace(store, db, user)
+    data = current_products(linked_data(snapshot), catalog)
+    calculated = snapshot['calculated']
+    labels = {p['id']: p['name'] for p in data['products'] if p.get('catalogId')}
+    if labels and calculated.get('products'):
+        calculated = {**calculated, 'products': [
+            {**p, 'name': labels[p['id']]} if p['id'] in labels else p
+            for p in calculated['products']]}
+    return {**snapshot, 'data': data, 'calculated': calculated}
+
+
+def archive_view(store, db, user, catalog, record_id, title, draft):
+    # Older calculations may predate catalogId. Only reuse an unambiguous
+    # link from their own shipment with the same line ID and original label.
+    legacy = {}
+    if any(not p.get('catalogId') for p in draft.get('products', [])):
+        for (raw,) in db.execute('SELECT payload FROM purchase_shipments WHERE user_id=? AND calculation_id=?',
+                                 (user, record_id)):
+            shipment = store._decode_payload(raw)
+            for p in shipment.get('data', {}).get('products', []):
+                key = shipment.get('catalogLinks', {}).get(p.get('id'))
+                if key:
+                    identity = (p['id'], normalized(p['name']))
+                    if legacy.setdefault(identity, key) != key:
+                        legacy[identity] = None
+    current = current_products(draft, catalog, legacy)
+
+    def generated_title(data):
+        names = [p['name'].strip() for p in data['products'] if p.get('name')]
+        return (', '.join(names[:2]) + (f' +{len(names)-2}' if len(names)>2 else ''))[:150]
+
+    if draft.get('products') and title == generated_title(draft):
+        title = generated_title(current)
+    return title, current
