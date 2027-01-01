@@ -146,3 +146,40 @@ class PurchaseCatalogTest(unittest.TestCase):
         self.assertNotEqual(key,self.ship('c',dict(name='Щипцы СВП малые',catalogId='new')))
         self.assertEqual(self.client.put('/api/purchase-shipments/missing',json=self.body('Другой')).status_code,404)
         self.assertEqual(len(self.catalog()['products']),3)
+
+    def test_backfill_reuses_pair_and_keeps_cost_snapshots(self):
+        from backend.purchase_catalog import backfill_purchases
+        from backend.preliminary_costing import clean_preliminary_cost, calculate_preliminary_cost
+        wb, oz = self.listings()
+        self.edit('merge', wb, [oz], name='СВП щипцы для системы выравнивания плитки')
+        pair = next(c['group'] for c in self.catalog()['cards'] if c['linked'])
+        draft = clean_preliminary_cost(self.body('Щипцы СВП', 'Магнитный держатель')['data'])
+        original = dict(data=draft, calculated=calculate_preliminary_cost(draft))
+        with self.store.db() as db:
+            for sid in ('old1','old2'):
+                db.execute('INSERT INTO purchase_shipments VALUES (?,?,?,?,?,?)',
+                           (sid,self.user,'legacy','Поставка',sid,self.store._encode_payload(original)))
+        backfill_purchases(self.store)
+        catalog = self.catalog()
+        self.assertEqual(len(catalog['products']),2)
+        self.assertEqual(len(self.client.get('/api/catalog/purchases/'+pair).json()['items']),2)
+        self.assertEqual(len([c for c in catalog['cards'] if c['group']==pair]),2)
+        for sid in ('old1','old2'):
+            record = self.store.get_purchase_shipment(self.user,sid)
+            self.assertEqual(record['data'],draft)
+            self.assertEqual(record['calculated'],original['calculated'])
+            self.assertEqual(record['catalogLinks']['0'],pair)
+        backfill_purchases(self.store)
+        self.assertEqual(self.catalog(),catalog)
+
+    def test_legacy_label_matching(self):
+        from backend.purchase_catalog import historical_match
+        def match(label,*names):
+            items = {str(i):dict(id=str(i),name=n,aliases=[],markets=['WB'],article='')
+                     for i,n in enumerate(names)}
+            return historical_match(dict(name=label),items)
+        self.assertEqual(match('Шпилькосъемник','Инструмент для ремонта часов шпилькосъёмник'),'0')
+        self.assertEqual(match('Хомуты для коклюшек','Резинки хомуты для коклюшек 50 шт'),'0')
+        self.assertEqual(match('Заколка лисий взгляд','Заколка Лисий взгляд лифтинг эффект'),'0')
+        self.assertEqual(match('Кольцемер','Кольцемер, пальцемер, инструмент для измерения колец'),'0')
+        self.assertEqual(match('Щипцы СВП','Щипцы СВП белые','Щипцы СВП синие'),None)

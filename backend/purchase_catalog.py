@@ -84,7 +84,7 @@ def resolve(line, items, groups, previous):
                       allowNew=not exact)
 
 
-def bind_shipment(store, db, user, draft, calculated, cards, previous=None):
+def bind_shipment(store, db, user, draft, calculated, cards, previous=None, *, historical=False):
     # Keep catalog references alongside the original cost snapshot. Some historical
     # records contain just names or totals, without item IDs or calculated rows.
     snapshot = {'data': draft, 'calculated': calculated}
@@ -97,7 +97,10 @@ def bind_shipment(store, db, user, draft, calculated, cards, previous=None):
     ids = {}
     changed = False
     # Resolve against a fixed snapshot. Never return an uncommitted ID as a choice.
-    decisions = [resolve(line, items, groups, previous or {}) for line in draft['products']]
+    if historical:
+        decisions = [(historical_match(line, items), None) for line in draft['products']]
+    else:
+        decisions = [resolve(line, items, groups, previous or {}) for line in draft['products']]
     conflicts = [choice for _, choice in decisions if choice]
     if conflicts:
         raise HTTPException(409, {'message': 'Уточните товары поставки', 'matches': conflicts})
@@ -137,3 +140,70 @@ def linked_data(snapshot):
     if not ids:
         return draft
     return {**draft, 'products': [{**line, 'catalogId': ids[line['id']]} for line in draft['products']]}
+
+
+def historical_match(line, items):
+    """Match short procurement labels only to one compatible catalog entry."""
+    name = normalized(line['name'])
+    code = normalized(line.get('article'))
+    words = set(re.findall(r'\w+', name))
+    exact, short = [], []
+    for item in items.values():
+        article = normalized(item['article'])
+        if code and article and article != code:
+            continue
+        labels = [normalized(s) for s in (item['name'], *item['aliases'])]
+        if name in labels:
+            exact.append(item['id'])
+        elif (item['markets'] and not article and not code and
+              (len(words) >= 2 or len(name) >= 9) and not name.isnumeric() and
+              any(words and words <= set(re.findall(r'\w+', title)) for title in labels)):
+            short.append(item['id'])
+    if len(exact) > 1:
+        local = [key for key in exact if not items[key]['markets']]
+        if len(local) == 1:
+            return local[0]
+    matches = exact or short
+    return matches[0] if len(matches) == 1 else None
+
+
+def backfill_purchases(store):
+    """Upgrade each user's legacy shipments atomically without recalculating prices."""
+    import logging
+    with store.db() as db:
+        users = db.execute('SELECT DISTINCT user_id FROM purchase_shipments').fetchall()
+    for (user,) in users:
+        try:
+            with store.db() as db:
+                if workspace(store, db, user)[1].get('purchaseHistoryV1'):
+                    continue
+            cards = listings(store, user)
+            with store.db() as db:
+                db.execute('BEGIN IMMEDIATE')
+                _, data = workspace(store, db, user)
+                if data.get('purchaseHistoryV1'):
+                    continue
+                rows = db.execute('SELECT id,payload FROM purchase_shipments WHERE user_id=? ORDER BY created_at,id',
+                                  (user,)).fetchall()
+                for sid, raw in rows:
+                    snapshot = store._decode_payload(raw)
+                    if 'catalogLinks' in snapshot:
+                        continue
+                    draft = snapshot.get('data') or {}
+                    lines = draft.get('products') or []
+                    costs = snapshot.get('calculated') or {}
+                    if not lines or not costs.get('products') or not draft.get('selectedRoute'):
+                        continue
+                    ids = {row.get('id') for row in costs['products']}
+                    if not all(row.get('name') and row.get('id') and row['id'] in ids for row in lines):
+                        continue
+                    linked = bind_shipment(store, db, user, draft, costs, cards, historical=True)
+                    snapshot['catalogLinks'] = linked['catalogLinks']
+                    db.execute('UPDATE purchase_shipments SET payload=? WHERE user_id=? AND id=?',
+                               (store._encode_payload(snapshot), user, sid))
+                revision, data = workspace(store, db, user)
+                data['purchaseHistoryV1'] = True
+                save_workspace(store, db, user, revision, data)
+        except Exception:
+            # One damaged archive must not block other users or the next startup retry.
+            logging.getLogger(__name__).exception('Could not link historical purchases')

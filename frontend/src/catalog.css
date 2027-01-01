@@ -148,3 +148,4 @@ dialog.cat-dialog.product-modal{margin:auto;padding:0;width:min(788px,96vw);max-
  .cat-modebar .cat-switch{flex:1 0 100%}
  .cat-modebar .cat-switch button{white-space:nowrap;justify-content:center}
 }
+.cat .cat-link.cat-history{background:#e8f4ed;color:#176047;border-radius:6px;padding:3px 7px;font-size:11px;font-weight:600}

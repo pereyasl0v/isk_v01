@@ -310,6 +310,7 @@ export default function Catalog({api,updated,refreshing}){
     <tbody>{rows.slice(current*40,current*40+40).map(g=><tr key={g.id} onClick={()=>open(g.id)}>
      <td><button className="cat-name" onClick={()=>open(g.id)}>{g.name}</button>
       <div className="cat-flex">{[...new Set(g.cards.map(c=>c.market))].map(m=><Badge key={m} market={m}/>)}
+       {g.local&&<button className="cat-link cat-history" onClick={e=>{e.stopPropagation();open(g.id,'Поставки')}}>Поставки</button>}
        {!g.cards.length&&<span className="cat-standalone">{g.markets.length?'Нет данных':'Без привязки'}</span>}
        <button className="cat-link" onClick={e=>{e.stopPropagation();open(g.id,'Маркетплейсы')}}>
         <Link2 size={13}/>{linked(g)?'Связано':'Связать'}
