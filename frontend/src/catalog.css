@@ -135,3 +135,16 @@ dialog.cat-dialog.product-modal{margin:auto;padding:0;width:min(788px,96vw);max-
  .cat-dialog .cat-tabs{display:grid;grid-template-columns:auto auto 1fr}
  .cat-dialog .cat-tabs button{white-space:normal;line-height:1.25;min-height:38px}
 }
+.cat-standalone{font-size:11px;background:#edf2f0;color:#526960;padding:3px 7px;border-radius:6px}
+.cat-purchases a{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:14px;align-items:center;color:#24573f;padding:14px 10px;border-bottom:1px solid #e1ebe5;overflow-wrap:anywhere}
+.cat-purchases a:hover{background:#f3faf6}
+.cat-purchases a>:nth-child(n+2){white-space:nowrap;font-variant-numeric:tabular-nums}
+@media(max-width:520px){.cat-purchases a{grid-template-columns:1fr auto;gap:6px}.cat-purchases a>:first-child{grid-column:1/-1}}
+@media(max-width:680px){
+ .cat-dialog .cat-tabs:has(button:nth-child(4)){grid-template-columns:1fr 1fr}
+ .cat-dialog .cat-tabs:has(button:nth-child(4)) button{justify-content:center}
+}
+@media(max-width:480px){
+ .cat-modebar .cat-switch{flex:1 0 100%}
+ .cat-modebar .cat-switch button{white-space:nowrap;justify-content:center}
+}

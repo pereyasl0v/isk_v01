@@ -1,4 +1,5 @@
-import ProductNameInput from "./ProductNameInput";
+import ProductNameInput, { MatchDialog } from "./ProductNameInput";
+import { applyChoices, nameOptions } from "./product-names.mjs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
@@ -15,7 +16,11 @@ export async function request(path, method = "GET", body) {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.detail || "Не удалось выполнить запрос.");
+  if (!response.ok) {
+    const error = new Error(data.detail?.message || data.detail || "Не удалось выполнить запрос.");
+    error.matches = data.detail?.matches;
+    throw error;
+  }
   return data;
 }
 
@@ -104,6 +109,7 @@ function Breakdown({ product, route, showProductTotals }) {
 
 export default function MarketCalculator({ shipment } = {}) {
   const [draft, setDraft] = useState(() => shipment?.data ?? createDraft());
+  const [matches, setMatches] = useState(null);
   const [productNames, setProductNames] = useState([]);
   const [productNamesError, setProductNamesError] = useState("");
   const [namesRetry, setNamesRetry] = useState(0);
@@ -128,7 +134,7 @@ export default function MarketCalculator({ shipment } = {}) {
   useEffect(() => {
     let active = true;
     request("/preliminary-costs/product-names").then(
-      result => { if (active) { setProductNames(result.names || []); setProductNamesError(""); } },
+      result => { if (active) { setProductNames(nameOptions(result)); setProductNamesError(""); } },
       () => { if (active) setProductNamesError("Не удалось загрузить подсказки названий."); },
     );
     return () => { active = false; };
@@ -151,10 +157,10 @@ export default function MarketCalculator({ shipment } = {}) {
   }), [draft, route, validContainerVolume, validGrossWeight]);
   const calculated = useMemo(() => calculatePreliminaryCost(calculationDraft), [calculationDraft]);
 
-  const updateProduct = (id, key, value) => {
+  const updateProduct = (id, key, value, catalogId) => {
     setDraft(current => ({
       ...current,
-      products: current.products.map(product => product.id === id ? { ...product, [key]: value } : product),
+      products: current.products.map(product => product.id === id ? { ...product, [key]: value, ...(key === "name" ? {catalogId} : {}) } : product),
     }));
     setNotice("");
     setError("");
@@ -212,7 +218,7 @@ export default function MarketCalculator({ shipment } = {}) {
     setError("");
   };
 
-  const save = async () => {
+  const save = async (data = draft) => {
     if (!validProducts.length) {
       setError("Добавь хотя бы один товар и укажи его наименование и количество.");
       return;
@@ -226,7 +232,7 @@ export default function MarketCalculator({ shipment } = {}) {
     setError("");
     setNotice("");
     try {
-      const body = { name: shipment ? shipmentName.trim() : title, data: draft };
+      const body = { name: shipment ? shipmentName.trim() : title, data };
       if (shipmentPath) {
         await request(shipmentPath, "PUT", body);
         navigate(shipmentPath, { replace: true });
@@ -239,13 +245,14 @@ export default function MarketCalculator({ shipment } = {}) {
       setNamesRetry(value => value + 1);
       setNotice(recordId ? "Изменения сохранены в архиве расчётов." : "Расчёт сохранён в архиве.");
     } catch (requestError) {
-      setError(requestError.message || "Не удалось сохранить расчёт.");
+      if (requestError.matches) setMatches(requestError.matches);
+      else setError(requestError.message || "Не удалось сохранить расчёт.");
     } finally {
       setSaving(false);
     }
   };
 
-  const formShipment = async () => {
+  const formShipment = async (data = draft) => {
     if (saving || formingShipment || !route || !validContainerVolume || !validGrossWeight || !validProducts.length) return;
     if (validProducts.length !== draft.products.length) {
       setError("Заполните наименование и количество у всех товаров или удалите пустые строки.");
@@ -262,11 +269,12 @@ export default function MarketCalculator({ shipment } = {}) {
         request_id: shipmentAttempt.current.id,
         calculation_id: recordId,
         name: calculationTitle(validProducts),
-        data: draft,
+        data,
       });
       navigate("/purchase-shipments/" + encodeURIComponent(shipment.id));
     } catch (requestError) {
-      setError(requestError.message || "Не удалось сформировать поставку.");
+      if (requestError.matches) setMatches(requestError.matches);
+      else setError(requestError.message || "Не удалось сформировать поставку.");
     } finally {
       setFormingShipment(false);
     }
@@ -355,6 +363,12 @@ export default function MarketCalculator({ shipment } = {}) {
   const result = calculated.summary?.[route];
 
   return <div className="mc-page">
+    {matches && <MatchDialog matches={matches} cancel={() => setMatches(null)} confirm={choices => {
+      setMatches(null);
+      const data = applyChoices(draft, choices);
+      if (shipmentPath) save(data);
+      else formShipment(data);
+    }}/>}
     <div className="mc-header">
       <div className="mc-heading-copy">
         <h1>{shipment ? "Редактирование поставки" : "Предварительная себестоимость"}</h1>
@@ -364,7 +378,7 @@ export default function MarketCalculator({ shipment } = {}) {
         {shipmentPath
           ? <Link className="mc-button mc-button-light" to={shipmentPath}>Отмена</Link>
           : <button type="button" className="mc-button mc-button-light" onClick={openArchive}><Archive size={16} /> Архив расчётов</button>}
-        <button type="button" className="mc-button mc-button-primary" onClick={save} disabled={saving || formingShipment || !validProducts.length || !route || !validContainerVolume || !validGrossWeight || (shipment && !shipmentName.trim())}><Save size={16} /> {saving ? "Сохраняем…" : shipment || recordId ? "Сохранить изменения" : "Сохранить расчёт"}</button>
+        <button type="button" className="mc-button mc-button-primary" onClick={() => save()} disabled={saving || formingShipment || !validProducts.length || !route || !validContainerVolume || !validGrossWeight || (shipment && !shipmentName.trim())}><Save size={16} /> {saving ? "Сохраняем…" : shipment || recordId ? "Сохранить изменения" : "Сохранить расчёт"}</button>
         {!shipment && <button type="button" className="mc-icon-button" onClick={reset} title="Новый расчёт" aria-label="Новый расчёт"><RotateCcw size={17} /></button>}
       </div>
     </div>
@@ -442,7 +456,7 @@ export default function MarketCalculator({ shipment } = {}) {
             <fieldset className="mc-input-section mc-identity-section">
               <legend>Товар</legend>
               <div className="mc-product-fields">
-                <ProductNameInput value={product.name} onChange={value => updateProduct(product.id, "name", value)} names={productNames} />
+                <ProductNameInput value={product.name} catalogId={product.catalogId} onChange={(value, id) => updateProduct(product.id, "name", value, id)} names={productNames} />
                 <TextField label="Артикул / код" value={product.article} onChange={value => updateProduct(product.id, "article", value)} placeholder="Необязательно" maxLength={80} />
                 <NumberField label="Количество" value={product.quantity} onChange={value => updateProduct(product.id, "quantity", value)} unit="шт." step="1" min="1" />
               </div>
@@ -616,7 +630,7 @@ export default function MarketCalculator({ shipment } = {}) {
       {calculated.warnings.length > 0 && <div className="mc-alert mc-alert-warning"><AlertCircle size={17} /><div>{calculated.warnings.map((warning, index) => <div key={index}>{warning}</div>)}</div></div>}
 
       {result && !shipment && <div className="mc-header-actions mt-4">
-        <button type="button" className="mc-button mc-button-primary" disabled={saving || formingShipment || !validGrossWeight} onClick={formShipment}>
+        <button type="button" className="mc-button mc-button-primary" disabled={saving || formingShipment || !validGrossWeight} onClick={() => formShipment()}>
           <Package size={16} /> {formingShipment ? "Формируем…" : "Сформировать поставку"}
         </button>
       </div>}

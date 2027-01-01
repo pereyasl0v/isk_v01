@@ -1,0 +1,148 @@
+"""Integration tests with isolated SQLite storage and local marketplace snapshots."""
+import os
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from backend import main
+from backend.security import token_digest
+from backend.storage import Store
+
+
+class PurchaseCatalogTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.store = Store(os.path.join(tmp.name, 'db'), os.urandom(32))
+        override = patch.object(main, 'store', self.store)
+        override.start()
+        self.addCleanup(override.stop)
+        self.client = TestClient(main.app, headers={'origin': 'http://localhost:8000'})
+        self.addCleanup(self.client.close)
+        self.user = self.login('seller')
+
+    def login(self, name):
+        uid = self.store.create_user(name, 'unused')['id']
+        self.store.create_auth_session(token_digest(name), uid, None, 3600)
+        self.client.cookies.set('isk_session', name)
+        return uid
+
+    def catalog(self):
+        result = self.client.get('/api/catalog?date_from=2024-01-01&date_to=2024-01-02')
+        self.assertEqual(result.status_code, 200, result.text)
+        return result.json()
+
+    def edit(self, action, key, targets=(), name='Щипцы', status=200):
+        result = self.client.post('/api/catalog', json=dict(
+            action=action, key=key, targets=targets, name=name, revision=self.catalog()['revision']))
+        self.assertEqual(result.status_code, status, result.text)
+
+    def listings(self):
+        wb = self.store.upsert_wb_account(self.user,'wb-test','unused',seller_sid='seller')['id']
+        oz = self.store.upsert_ozon_account(self.user,'123','unused',{})['id']
+        self.store.save('wb:'+wb,'wb_stocks',dict(catalog=[
+            dict(id=11,name='Щипцы WB'),dict(id=12,name='Лента')],rows=[]))
+        self.store.save('account:'+oz,'inventory',dict(products=[
+            dict(id=22,name='Щипцы Ozon',sku=123)],analytics=[]))
+        return 'wb:'+wb+':11','account:'+oz+':22'
+
+    def body(self, *lines):
+        return dict(name='Тест', data=dict(selectedRoute='route1', products=[
+            dict(id=str(i), quantity=8, **(dict(name=line) if isinstance(line,str) else line))
+            for i,line in enumerate(lines)]))
+
+    def ship(self, sid, *lines):
+        result = self.client.post('/api/purchase-shipments', json=dict(request_id=sid, **self.body(*lines)))
+        self.assertEqual(result.status_code, 201, result.text)
+        return self.client.get('/api/purchase-shipments/'+sid).json()['data']['products'][0]['catalogId']
+
+    def test_only_shipment_creates_card_and_deletion_keeps_it(self):
+        calc = self.client.post('/api/preliminary-costs', json=self.body('Шпилькосъёмник')).json()
+        self.assertEqual(self.catalog()['products'], [])
+        self.assertEqual(self.catalog()['revision'], 0)
+        hints = '/api/preliminary-costs/product-names'
+        self.assertEqual(self.client.get(hints).json()['names'], ['Шпилькосъёмник'])
+        key = self.ship('a','Шпилькосъёмник')
+        self.assertEqual(key, self.ship('a','Retry'))
+        self.assertEqual(key, self.ship('b','  шпилькосъемник '))
+        self.assertEqual(len(self.catalog()['products']), 1)
+        self.assertEqual(self.client.get(hints).json()['catalog'][0]['id'], key)
+        self.edit('rename',key,name='Инструмент')
+        body = self.client.get('/api/purchase-shipments/b').json()
+        body['data']['products'][0]['quantity'] = 7
+        self.assertEqual(self.client.put('/api/purchase-shipments/b', json=body).status_code,200)
+        rows = self.client.get('/api/catalog/purchases/'+key).json()['items']
+        self.assertEqual(sorted(row['quantity'] for row in rows), [7,8])
+        self.client.delete('/api/preliminary-costs/'+calc['id'])
+        for sid in ('a','b'):
+            self.client.delete('/api/purchase-shipments/'+sid)
+        self.assertEqual(self.client.get('/api/catalog/purchases/'+key).json()['items'], [])
+        self.assertEqual(self.catalog()['products'][0]['name'], 'Инструмент')
+        self.assertEqual(key,self.ship('c','Шпилькосъёмник'))
+
+    def test_link_both_after_purchase_and_detach_last_with_documents(self):
+        key = self.ship('a','Щипцы')
+        path = '/api/catalog/isk/products/'+key
+        self.assertEqual(self.client.put(path+'/details',json={'description':'Сертификат'}).status_code,200)
+        doc = self.client.post(path+'/documents', content=b'abc', headers={
+            'content-type':'application/octet-stream','x-file-name':'test.pdf'})
+        self.assertEqual(doc.status_code,201,doc.text)
+        wb, oz = self.listings()
+        self.edit('merge',key,[wb])
+        self.edit('merge',key,[wb[:-2]+'12'],status=409)
+        self.edit('merge',key,[oz])
+        self.assertEqual([x['group'] for x in self.catalog()['cards'] if x['linked']], [key,key])
+        self.edit('detach',oz)
+        self.edit('detach',wb)
+        self.assertEqual(self.catalog()['products'][0]['markets'],[])
+        self.assertEqual(self.client.get(path+'/details').json()['description'],'Сертификат')
+        self.assertEqual(self.client.get(path+'/documents/'+doc.json()['id']).content,b'abc')
+        self.login('different')
+        self.assertEqual(self.client.get(path+'/details').status_code,404)
+        self.assertEqual(self.client.get('/api/catalog/purchases/'+key).status_code,404)
+        self.edit('rename',key,status=404)
+        foreign = self.body(dict(name='Чужой',catalogId=key))
+        self.assertEqual(self.client.post('/api/purchase-shipments',json=dict(foreign,request_id='x')).status_code,409)
+        self.assertEqual(self.catalog()['products'],[])
+
+    def test_existing_pair_and_single_listing(self):
+        wb, oz = self.listings()
+        self.edit('merge',wb,[oz])
+        group = next(row['group'] for row in self.catalog()['cards'] if row['key']==wb)
+        self.assertEqual(self.ship('a','Щипцы'),group)
+        self.assertEqual(self.ship('b','Щипцы WB'),group)
+        key = self.ship('c','Лента','Лента')
+        self.assertEqual(len(self.catalog()['products']),2)
+        self.assertEqual(len(self.client.get('/api/catalog/purchases/'+key).json()['items']),2)
+        self.assertEqual({row['group'] for row in self.catalog()['cards']}, {group,key})
+
+    def test_changing_line_label_does_not_replace_a_product_silently(self):
+        key = self.ship('a', 'Держатель')
+        data = self.body('Крепление')
+        url = '/api/purchase-shipments/a'
+        response = self.client.put(url, json=data)
+        self.assertEqual(response.status_code,409)
+        self.assertEqual(response.json()['detail']['matches'][0]['previous'],key)
+        data['data']['products'][0]['catalogId'] = key
+        self.assertEqual(self.client.put(url, json=data).status_code,200)
+        self.assertEqual(self.ship('b', 'Крепление'),key)
+        self.assertEqual(len(self.catalog()['products']),1)
+
+    def test_similar_names_require_confirmation_and_rollback(self):
+        key = self.ship('a','Щипцы СВП')
+        payload = dict(request_id='b', **self.body('Новый','Щипцы СВП усиленные'))
+        res = self.client.post('/api/purchase-shipments',json=payload)
+        self.assertEqual(res.status_code,409)
+        match = res.json()['detail']['matches'][0]
+        self.assertTrue(match['allowNew'])
+        self.assertEqual(match['candidates'][0]['id'],key)
+        self.assertEqual(len(self.catalog()['products']),1)
+        self.assertEqual(len(self.store.list_preliminary_costs(self.user)),1)
+        payload['data']['products'][1]['catalogId'] = key
+        self.assertEqual(self.client.post('/api/purchase-shipments',json=payload).status_code,201)
+        self.assertEqual(len(self.catalog()['products']),2)
+        self.assertNotEqual(key,self.ship('c',dict(name='Щипцы СВП малые',catalogId='new')))
+        self.assertEqual(self.client.put('/api/purchase-shipments/missing',json=self.body('Другой')).status_code,404)
+        self.assertEqual(len(self.catalog()['products']),3)

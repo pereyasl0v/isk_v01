@@ -664,7 +664,9 @@ class Store:
             if isinstance(item,dict)
         )
         search_name=unicodedata.normalize('NFKC',name+' '+product_names).casefold()
-        payload=self._encode_payload(data)
+        if shipment:
+            from .purchase_catalog import bind_shipment, listings
+            cards = listings(self, user_id)
         now=datetime.now(timezone.utc).isoformat()
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE')
@@ -682,6 +684,11 @@ class Store:
                 ).fetchone()
                 if not row:
                     return None
+            if shipment:
+                snapshot = bind_shipment(self, c, user_id, data, shipment['calculated'], cards)
+                data = snapshot['data']
+            payload = self._encode_payload(data)
+            if record_id:
                 created_at=row[0]
                 changed=c.execute(
                     '''UPDATE preliminary_cost_calculations
@@ -702,7 +709,7 @@ class Store:
                     (saved_id,user_id,name,search_name,created_at,now,payload)
                 )
             if shipment:
-                shipment_payload=self._encode_payload({"data":data,"calculated":shipment["calculated"]})
+                shipment_payload=self._encode_payload(snapshot)
                 c.execute(
                     """INSERT INTO purchase_shipments(id,user_id,calculation_id,name,created_at,payload)
                        VALUES(?,?,?,?,?,?)""",
@@ -735,8 +742,17 @@ class Store:
         return items
 
     def update_purchase_shipment(self,user_id,shipment_id,name,data,calculated):
-        payload=self._encode_payload({"data":data,"calculated":calculated})
+        from .purchase_catalog import bind_shipment, listings
+        user_id = str(user_id)
+        cards = listings(self, user_id)
         with self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            existing = c.execute("SELECT payload FROM purchase_shipments WHERE user_id=? AND id=?",
+                                 (user_id, str(shipment_id))).fetchone()
+            if not existing:
+                return False
+            previous = self._decode_payload(existing[0])['data']['products']
+            payload = self._encode_payload(bind_shipment(self, c, user_id, data, calculated, cards, previous))
             return c.execute(
                 "UPDATE purchase_shipments SET name=?,payload=? WHERE user_id=? AND id=?",
                 (name,payload,str(user_id),str(shipment_id)),

@@ -33,11 +33,14 @@ def _store():
 def _scope(request: Request, product_id: str):
     from . import main
 
-    if not re.fullmatch(r"\d{1,30}", product_id):
-        raise HTTPException(404, "Товар не найден.")
     auth = main.authenticated(request)
     request.state.document_user = auth["user_id"]
     explicit = request.path_params.get('catalog_account')
+    if explicit == 'isk':
+        # Membership is checked inside the same transaction as the file operation.
+        return 'catalog:' + auth['user_id']
+    if not re.fullmatch(r"\d{1,30}", product_id):
+        raise HTTPException(404, "Товар не найден.")
     account_id = explicit or auth.get('active_account_id')
     if account_id and main.store.get_wb_account(account_id, auth['user_id']):
         main.connected_wb_account(request, account_id)
@@ -104,6 +107,10 @@ def _locations(request, db, scope, product_id):
     from .catalog import workspace
     user = request.state.document_user
     _, data = workspace(_store(), db, user)
+    if scope == 'catalog:' + user:
+        if product_id not in data.get('products', {}):
+            raise HTTPException(404, 'Товар не найден.')
+        return group_locations(user, data, product_id)
     key = scope + ":" + product_id
     group = data["groups"].get(key)
     if not group:
@@ -144,7 +151,7 @@ def merge_details(store, db, user, data, target, keys):
     # Keep ciphertext in its original folder so links and encryption context stay valid.
     texts, folders = [], []
     for key in keys:
-        old = data["groups"].get(key)
+        old = key if key in data.get("products", {}) else data["groups"].get(key)
         locations = group_locations(user, data, old) if old else [tuple(key.rsplit(":", 1))]
         text = description_for(store, db, locations)
         if text and text not in texts:
@@ -189,7 +196,7 @@ def save_product_details(product_id: str, body: ProductNote, request: Request):
     with store.db() as db:
         db.execute("BEGIN IMMEDIATE")
         locations = _locations(request, db, scope, product_id)
-        limit = max(10000, len(description_for(store, db, locations))) if len(locations) > 1 else 4000
+        limit = max(10000, len(description_for(store, db, locations))) if locations[0][0].startswith("catalog:") else 4000
         if len(body.description) > limit:
             raise HTTPException(422, f"Максимальная длина заметки — {limit} символов.")
         write_note(store, db, locations[0], body.description)

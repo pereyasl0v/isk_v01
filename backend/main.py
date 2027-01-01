@@ -543,7 +543,9 @@ def preliminary_costs_list(request:Request,q:str=''):
 @app.get('/api/preliminary-costs/product-names')
 def preliminary_product_names(request:Request):
     auth=authenticated(request)
-    return {"names":store.preliminary_product_names(auth["user_id"])}
+    from .purchase_catalog import catalog_choices
+    return {"names":store.preliminary_product_names(auth["user_id"]),
+            "catalog":catalog_choices(store, auth["user_id"])}
 
 
 @app.get('/api/preliminary-costs/{record_id}')

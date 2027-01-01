@@ -124,6 +124,10 @@ def clean_preliminary_cost(raw: Any) -> dict:
             raise ValueError(f"Выберите ручной ввод объёма товара «{name}», чтобы сохранить объём меньше 0,1 м³.")
         if clean["dutyPercent"] > 100:
             raise ValueError(f"Пошлина для товара «{name}» не может быть больше 100%.")
+        if item.get("catalogId"):
+            if not isinstance(item["catalogId"], str) or len(item["catalogId"]) > 150:
+                raise ValueError("Выберите товар ИСК заново.")
+            clean["catalogId"] = item["catalogId"]
         products.append(clean)
 
     route1_raw = raw.get("route1") if isinstance(raw.get("route1"), dict) else {}

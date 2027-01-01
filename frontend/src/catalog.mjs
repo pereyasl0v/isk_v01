@@ -11,7 +11,8 @@ const normalize=value=>String(value??'').toLowerCase().replaceAll('ё','е').rep
 const terms=value=>new Set(normalize(value).split(' ').filter(x=>x.length>1));
 export function match(a,b){
  let score=0;
- for(const x of a.cards)for(const y of b.cards){
+ const candidates=g=>g.local?[...g.cards,{name:g.name,offer_id:g.article}]:g.cards;
+ for(const x of candidates(a))for(const y of candidates(b)){
   if(x.barcodes?.some(code=>code&&y.barcodes?.some(v=>String(v)===String(code))))return 3;
   if(normalize(x.offer_id)&&normalize(x.offer_id)===normalize(y.offer_id))score=2;
   const left=terms(x.name),right=terms(y.name);
@@ -20,24 +21,30 @@ export function match(a,b){
  }
  return score;
 }
-export function groups(cards){
- const map=new Map();
+export function groups(cards,products=[]){
+ const map=new Map(products.map(product=>[product.id,{...product,cards:[],local:true}]));
  for(const card of cards){
   if(!map.has(card.group))map.set(card.group,{id:card.group,name:card.title||card.name,cards:[]});
   map.get(card.group).cards.push(card);
  }
- return [...map.values()].map(item=>({...item,search:normalize([item.name,...item.cards.flatMap(c=>
+ return [...map.values()].map(item=>({...item,search:normalize([item.name,item.article,...(item.aliases||[]),...item.cards.flatMap(c=>
   [c.name,c.sku,c.offer_id,c.id,...(c.barcodes||[])])].join(' '))}));
 }
-export const linked=item=>item.cards.length>1||item.cards.some(c=>c.linked);
+export const linked=item=>item.markets?.length>1||item.cards.length>1||item.cards.some(c=>c.linked);
 export function linkChoices(item,all){
  if(linked(item))return [];
- return all.filter(g=>g.id!==item.id&&!linked(g)).map(g=>({...g,score:match(item,g)}))
+ const occupied=item.markets||item.cards.map(card=>card.market);
+ return all.filter(g=>{
+  if(g.id===item.id||linked(g)||(item.local&&g.local))return false;
+  const markets=g.markets||g.cards.map(card=>card.market);
+  return !markets.some(m=>occupied.includes(m));
+ }).map(g=>({...g,score:match(item,g)}))
   .sort((a,b)=>b.score-a.score||a.name.localeCompare(b.name,'ru'));
 }
 export const found=(item,query)=>normalize(query).split(' ').every(word=>item.search.includes(word));
 const sum=items=>items.length&&items.every(n=>n!=null)?items.reduce((a,b)=>a+b,0):null;
 function series(cards,field){
+ if(!cards.length)return [];
  return cards[0][field].map((_,i)=>sum(cards.map(c=>c[field][i])));
 }
 function stats(points){

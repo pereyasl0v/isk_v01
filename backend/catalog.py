@@ -124,6 +124,42 @@ def workspace(store, db, user):
     return (row[0], store._decode_payload(row[1])) if row else (0, {'groups': {}, 'names': {}})
 
 
+def save_workspace(store, db, user, revision, data):
+    db.execute('''INSERT INTO catalog_links(user_id,revision,payload) VALUES(?,?,?)
+                  ON CONFLICT(user_id) DO UPDATE SET revision=excluded.revision,payload=excluded.payload''',
+               (user, revision+1, store._encode_payload(data)))
+
+
+def bound_markets(data):
+    markets = {}
+    for key, group in data['groups'].items():
+        markets.setdefault(group, []).append('wb' if key.startswith('wb:') else 'ozon')
+    return markets
+
+
+@router.get('/purchases/{product_id}')
+def purchases(product_id: str, request: Request):
+    from . import main
+    user = main.authenticated(request)['user_id']
+    store = main.store
+    rows = []
+    with store.db() as db:
+        db.execute('BEGIN')
+        _, data = workspace(store, db, user)
+        if product_id not in data.get('products', {}):
+            raise HTTPException(404, 'Товар не найден.')
+        for sid, name, created, raw in db.execute(
+                'SELECT id,name,created_at,payload FROM purchase_shipments WHERE user_id=? ORDER BY created_at DESC',
+                (user,)):
+            snapshot = store._decode_payload(raw)
+            route = snapshot['data']['selectedRoute']
+            for row in snapshot['calculated']['products']:
+                if row.get('catalogId') == product_id:
+                    rows.append(dict(id=sid, line=row['id'], name=name, created=created,
+                                     quantity=row['quantity'], cost=row[route]['costPerUnit']))
+    return {'items': rows}
+
+
 @router.get('')
 def read_catalog(request: Request, date_from: date, date_to: date):
     from . import main
@@ -146,7 +182,10 @@ def read_catalog(request: Request, date_from: date, date_to: date):
             group = data['groups'].get(card['key'], card['key'])
             card.update(group=group, title=data['names'].get(group), linked=sizes[group] > 1)
         products.extend(cards)
-    return {'days': days, 'cards': products, 'accounts': accounts, 'revision': revision}
+    markets = bound_markets(data)
+    local = [dict(id=key, name=data['names'][key], markets=markets.get(key, []), **meta)
+             for key, meta in data.get('products', {}).items()]
+    return {'days': days, 'cards': products, 'accounts': accounts, 'revision': revision, 'products': local}
 
 
 class Edit(BaseModel):
@@ -154,7 +193,7 @@ class Edit(BaseModel):
     action: Literal['merge', 'detach', 'rename']
     key: str = Field(min_length=1, max_length=150)
     targets: list[str] = Field(default_factory=list, max_length=1)
-    name: str = Field(default='', max_length=240)
+    name: str = Field(default='', max_length=300)
 
 
 @router.post('')
@@ -163,43 +202,54 @@ def change_group(body: Edit, request: Request):
     user = main.authenticated(request)['user_id']
     store = main.store
     known = {c['key'] for *_, cards in sources(store, main.public_accounts(user)) for c in cards}
-    if not {body.key, *body.targets} <= known:
-        raise HTTPException(404, 'Карточка недоступна. Обновите каталог.')
     with store.db() as db:
         db.execute('BEGIN IMMEDIATE')
         revision, data = workspace(store, db, user)
         if revision != body.revision:
             raise HTTPException(409, 'Каталог уже изменён. Обновите список и повторите действие.')
         groups, names = data['groups'], data['names']
+        local = data.get('products', {})
+        if (body.key not in known and body.key not in local) or not set(body.targets) <= known:
+            raise HTTPException(404, 'Карточка недоступна. Обновите каталог.')
         current = groups.get(body.key, body.key)
         name = body.name.strip()
+        markets = bound_markets(data)
         if body.action == 'detach':
-            if body.key not in groups or list(groups.values()).count(current) < 2:
+            if body.key not in groups or (current not in local and len(markets[current]) < 2):
                 raise HTTPException(409, 'Карточка уже самостоятельная.')
             del groups[body.key]
-            if current not in groups.values():
+            if current not in local and current not in groups.values():
                 names.pop(current, None)
         elif not name:
             raise HTTPException(422, 'Укажите название товара.')
         elif body.action == 'rename':
+            if current in local and names[current] != name:
+                aliases = local[current]['aliases']
+                if names[current] not in aliases:
+                    aliases.append(names[current])
             names[current] = name
         else:
-            if not body.targets or body.targets[0] == body.key:
+            if not body.targets:
                 raise HTTPException(422, 'Выберите вторую карточку.')
-            other = groups.get(body.targets[0], body.targets[0])
-            sizes = Counter(groups.values())
-            if sizes[current] > 1 or sizes[other] > 1:
+            key = body.targets[0]
+            other = groups.get(key, key)
+            if (other == current or other in local or len(markets.get(current, [])) > 1
+                    or len(markets.get(other, [])) > 1):
                 raise HTTPException(409, 'Карточка уже связана. Сначала отвяжите её.')
-            target = groups.get(body.key) or uuid4().hex
+            market = 'wb' if key.startswith('wb:') else 'ozon'
+            occupied = markets.get(current, [] if current in local else [
+                'wb' if body.key.startswith('wb:') else 'ozon'])
+            if market in occupied:
+                raise HTTPException(409, 'У товара уже есть карточка этой площадки.')
+            target = current if current in local else groups.get(body.key) or uuid4().hex
             from .product_documents import merge_details
-            merge_details(store, db, user, data, target, (body.key, body.targets[0]))
-            for key in (body.key, body.targets[0]):
-                groups[key] = target
+            merge_details(store, db, user, data, target, (body.key, key))
+            if body.key not in local:
+                groups[body.key] = target
+            groups[key] = target
             for old in (current, other):
                 if old != target and old not in known:
                     names.pop(old, None)
             names[target] = name
-        db.execute('''INSERT INTO catalog_links(user_id,revision,payload) VALUES(?,?,?)
-                      ON CONFLICT(user_id) DO UPDATE SET revision=excluded.revision,payload=excluded.payload''',
-                   (user, revision+1, store._encode_payload(data)))
+        save_workspace(store, db, user, revision, data)
     return {'revision': revision+1}

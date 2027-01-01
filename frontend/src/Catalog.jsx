@@ -1,5 +1,6 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {ArrowDown,ArrowUp,ChevronDown,Pencil,ExternalLink,Link2,Search,Unlink,X} from 'lucide-react';
+import {Link,useSearchParams} from 'react-router-dom';
 import ProductDetails from './ProductDetails';
 import {accountNames,closedRange,found,groups,marketNames,linked,linkChoices,metrics,num,productLink,shortDate} from './catalog.mjs';
 import './catalog.css';
@@ -115,11 +116,30 @@ function Listing({card,account,detach,disabled,mode}){
  </section>;
 }
 
-function ProductDialog({item,all,accounts,days,close,save,initialTab,mode,setMode}){
+function Purchases({api,id}){
+ const [rows,setRows]=useState(null),[error,setError]=useState('');
+ useEffect(()=>{
+  let active=true;
+  api('/catalog/purchases/'+encodeURIComponent(id))
+   .then(data=>{if(active)setRows(data.items)})
+   .catch(e=>{if(active)setError(e.message)});
+  return ()=>{active=false};
+ },[api,id]);
+ if(error)return <p role="alert">{error}</p>;
+ if(!rows)return <p role="status">Загружаем поставки…</p>;
+ if(!rows.length)return <p className="cat-note">Нет сохранённых поставок</p>;
+ return <div className="cat-purchases">{rows.map(row=>
+  <Link key={row.id+':'+row.line} to={'/purchase-shipments/'+encodeURIComponent(row.id)}>
+   <span><b>{row.name}</b><small>{new Date(row.created).toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'})}</small></span>
+   <span>{num(row.quantity)} шт.</span><b>{num(row.cost)} ₽/шт.</b>
+  </Link>)}</div>;
+}
+
+function ProductDialog({item,all,accounts,days,close,save,initialTab,mode,setMode,api}){
  const ref=useRef(null);
  const [tab,setTab]=useState(initialTab);
  const [editing,setEditing]=useState(false);
- const [title,setTitle]=useState(item.name.slice(0,240));
+ const [title,setTitle]=useState(item.name.slice(0,300));
  const [query,setQuery]=useState('');
  const [selection,setSelection]=useState(null);
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -128,17 +148,21 @@ function ProductDialog({item,all,accounts,days,close,save,initialTab,mode,setMod
  function dismiss(){if(leave())close()}
  const complete=linked(item);
  const choices=useMemo(()=>linkChoices(item,all),[all,item]);
- const target=choices.find(g=>g.cards[0].key===selection);
+ const target=choices.find(g=>g.id===selection);
+ const local=target?.local?target:item.local?item:null;
+ const hasCards=item.cards.length>0;
  const renamed=title.trim()!==item.name;
  useEffect(()=>{
   const node=ref.current;
   node.showModal();
   return ()=>node.close();
  },[]);
- async function commit(action,key=item.cards[0].key){
+ async function commit(action,key=item.local?item.id:item.cards[0].key){
   if(busy)return;
   setBusy(true);setError('');
-  try{await save({action,key,name:title,targets:action==='merge'?[target.cards[0].key]:[]})}
+  const reverse=action==='merge'&&target.local;
+  try{await save({action,key:reverse?target.id:key,name:reverse?target.name:title,
+   targets:action==='merge'?[(reverse?item:target).cards[0].key]:[]})}
   catch(e){setError(e.message);setBusy(false)}
  }
  return <dialog ref={ref} className="cat-dialog product-modal" aria-labelledby="cat-title"
@@ -154,31 +178,37 @@ function ProductDialog({item,all,accounts,days,close,save,initialTab,mode,setMod
     </div>
     <button className="product-modal-close" disabled={busy} onClick={dismiss} aria-label="Закрыть"><X size={19}/></button>
    </div>
-   <div className="cat-tabs">{['Обзор','Маркетплейсы','Документы и заметки'].map(t=>
+   <div className="cat-tabs">{['Обзор','Маркетплейсы',...(item.local?['Поставки']:[]),'Документы и заметки'].map(t=>
     <button key={t} aria-pressed={tab===t} onClick={()=>{if(t!==tab&&leave()){unsaved.current=false;setTab(t)}}}>{t}</button>)}</div>
-   {tab!=='Документы и заметки'&&<div className="cat-modebar">
+   {hasCards&&(tab==='Маркетплейсы'||tab==='Обзор')&&<div className="cat-modebar">
     <ModeSwitch mode={mode} setMode={setMode}/>
     <span>{days[0].split('-').reverse().join('.')} — {days.at(-1).split('-').reverse().join('.')}</span>
    </div>}
    {tab==='Обзор'&&<>
-    <Stats cards={item.cards} days={days} mode={mode}/>
-    <button className="cat-action" onClick={()=>setTab('Маркетплейсы')}><Link2 size={16}/>{complete?'Управлять связью и названием':'Связать карточки или изменить название'}</button>
+    {hasCards?<Stats cards={item.cards} days={days} mode={mode}/>:<>
+     <p className="cat-note">{item.markets?.length?'Нет данных от подключённых площадок':'Без привязки к маркетплейсам'}</p>
+     {item.article&&<p className="cat-note">Артикул · {item.article}</p>}
+     <Purchases api={api} id={item.id}/>
+    </>}
+    <button className="cat-action" onClick={()=>setTab('Маркетплейсы')}><Link2 size={16}/>{complete?'Управлять связью и названием':'Привязать карточку'}</button>
    </>}
    {tab==='Маркетплейсы'&&<>
-    {(editing||target)&&<label className="cat-field">Название в ИСК<input autoFocus={editing} value={title} maxLength={240} onChange={e=>setTitle(e.target.value)}/></label>}
+    {(editing||target)&&!target?.local&&<label className="cat-field">Название в ИСК<input autoFocus={editing} value={title} maxLength={300} onChange={e=>setTitle(e.target.value)}/></label>}
     <div className="cat-listings">
     {item.cards.map(c=><Listing key={c.key} mode={mode} card={c} account={accounts.get(c.account)} disabled={busy}
-     detach={complete?()=>{if(window.confirm('Отделить «'+c.name+'» в самостоятельный товар? Файлы и заметки сохранятся.'))commit('detach',c.key)}:null}/>)}
+     detach={complete||item.local?()=>{if(window.confirm('Отделить «'+c.name+'» в самостоятельный товар? Файлы и заметки сохранятся.'))commit('detach',c.key)}:null}/>)}
     </div>
+    {!complete&&!choices.length&&<p className="cat-note">Нет свободных карточек для привязки.</p>}
     {choices.length>0&&<>
      <h3>Добавить карточку</h3>
      <input type="search" aria-label="Поиск карточек" placeholder="Название, артикул, SKU или штрихкод" value={query} onChange={e=>{setQuery(e.target.value);setSelection(null)}}/>
      <div className="cat-options">
       {choices.filter(g=>found(g,query)).map(g=>{
-       const key=g.cards[0].key;
+       const key=g.id;
        return <label key={key}><input type="checkbox" checked={selection===key}
         onChange={e=>setSelection(e.target.checked?key:null)}/>
         <span><b>{g.name}</b>
+         {g.local&&<small>Товар ИСК{g.article&&" · "+g.article}</small>}
          {g.cards.map(c=><small key={c.key}>{accounts.get(c.account).display} · Артикул {c.offer_id||c.id}</small>)}
          {g.score>0&&<em>{['','Похожее название','Совпадает артикул продавца','Совпадает штрихкод'][g.score]}</em>}
         </span>
@@ -186,12 +216,13 @@ function ProductDialog({item,all,accounts,days,close,save,initialTab,mode,setMod
       })}
      </div>
     </>}
-    {(renamed||target||(!complete&&!item.cards[0].title))&&<div className="cat-footer">
+    {(renamed||target||(!item.local&&!complete&&!item.cards[0].title))&&<div className="cat-footer">
      <button className="primary" disabled={busy||!title.trim()}
-       onClick={()=>commit(target?'merge':'rename')}>{target?'Объединить 2 карточки':renamed?'Сохранить название':'Оставить отдельным товаром'}</button>
+       onClick={()=>commit(target?'merge':'rename')}>{target?(local?'Привязать карточку':'Объединить 2 карточки'):renamed?'Сохранить название':'Оставить отдельным товаром'}</button>
     </div>}
    </>}
-   {tab==='Документы и заметки'&&<ProductDetails key={item.id} embedded unsaved={unsaved} product={item.cards[0]}/>}
+   {tab==='Поставки'&&<Purchases api={api} id={item.id}/>}
+   {tab==='Документы и заметки'&&<ProductDetails key={item.id} embedded unsaved={unsaved} product={item.local?{account:"isk",id:item.id,group:item.id}:item.cards[0]}/>}
    {error&&<p role="alert" className="notice">{error}</p>}
   </div>
  </dialog>;
@@ -209,7 +240,12 @@ export default function Catalog({api,updated,refreshing}){
  const [query,setQuery]=useState(''),[market,setMarket]=useState('');
  const [data,setData]=useState(null),[error,setError]=useState('');
  const [sort,setSort]=useState({key:'name',direction:1});
- const [selected,select]=useState(null);
+ const [params,setParams]=useSearchParams();
+ const [selected,select]=useState(()=>params.get('product'));
+ function dismiss(){
+  select(null);
+  if(params.has('product'))setParams({}, {replace:true});
+ }
  const [initialTab,setInitialTab]=useState('Обзор');
  function open(id,tab='Обзор'){setInitialTab(tab);select(id)}
  const [reload,setReload]=useState(0),[loading,setLoading]=useState(true);
@@ -223,11 +259,12 @@ export default function Catalog({api,updated,refreshing}){
    .finally(()=>{if(active)setLoading(false)}),120);
   return ()=>{active=false;clearTimeout(timer)};
  },[range,api,updated,refreshing,reload]);
- const all=useMemo(()=>groups(data?.cards||[]),[data]);
+ const all=useMemo(()=>groups(data?.cards||[],data?.products||[]),[data]);
  const accounts=useMemo(()=>accountNames(data?.accounts||[]),[data]);
  const rows=useMemo(()=>all.filter(g=>found(g,query)).map(g=>{
+  if(market==='unlisted'&&(!g.local||g.markets.length))return null;
   const cards=g.cards.filter(c=>!market||c.market===market);
-  return cards.length?{...g,...metrics(cards,mode)}:null;
+  return cards.length||(!g.cards.length&&(!market||market==='unlisted'))?{...g,...metrics(cards,mode)}:null;
  }).filter(Boolean).sort((a,b)=>{
   const x=a[sort.key],y=b[sort.key];
   if(x==null||y==null)return Number(x==null)-Number(y==null);
@@ -238,14 +275,14 @@ export default function Catalog({api,updated,refreshing}){
  function apply(next){setData(null);setRange(next);setPage(0)}
  async function save(change){
   await api('/catalog',{...change,revision:data.revision});
-  select(null);setReload(n=>n+1);setPage(0);setQuery('');
+  dismiss();setReload(n=>n+1);setPage(0);setQuery('');
  }
  return <section className="panel cat">
-  <div className="panel-title"><h3>Товары</h3><span className="badge">{rows.length} из {all.length} · Карточек {data?.cards.length||0}</span></div>
+  <div className="panel-title"><h3>Товары</h3><span className="badge">{rows.length} из {all.length}{!!data?.cards.length&&' · На площадках '+data.cards.length}</span></div>
   <div className="cat-flex cat-tools">
    <label className="cat-search"><Search size={16}/><input aria-label="Поиск товаров" type="search" value={query} placeholder="Название, артикул, SKU, штрихкод" onChange={e=>{setQuery(e.target.value);setPage(0)}}/></label>
    <select aria-label="Маркетплейс" value={market} onChange={e=>{setMarket(e.target.value);setPage(0)}}>
-    <option value="">Все площадки</option><option value="ozon">Ozon</option><option value="wb">Wildberries</option>
+    <option value="">Все площадки</option><option value="unlisted">Без привязки</option><option value="ozon">Ozon</option><option value="wb">Wildberries</option>
    </select>
    <div className="cat-tabs">{[7,14,30,90,0].map(n=><button key={n} aria-pressed={period===n} onClick={()=>{
     setPeriod(n);if(n){const next=closedRange(n);setDraft(next);apply(next)}
@@ -273,20 +310,21 @@ export default function Catalog({api,updated,refreshing}){
     <tbody>{rows.slice(current*40,current*40+40).map(g=><tr key={g.id} onClick={()=>open(g.id)}>
      <td><button className="cat-name" onClick={()=>open(g.id)}>{g.name}</button>
       <div className="cat-flex">{[...new Set(g.cards.map(c=>c.market))].map(m=><Badge key={m} market={m}/>)}
+       {!g.cards.length&&<span className="cat-standalone">{g.markets.length?'Нет данных':'Без привязки'}</span>}
        <button className="cat-link" onClick={e=>{e.stopPropagation();open(g.id,'Маркетплейсы')}}>
         <Link2 size={13}/>{linked(g)?'Связано':'Связать'}
        </button>
-       {g.active.count<data.days.length&&<small className="cat-partial" title="Среднее за дни с данными по всем выбранным карточкам">{g.active.count} из {data.days.length} дн.</small>}
+       {g.cards.length>0&&g.active.count<data.days.length&&<small className="cat-partial" title="Среднее за дни с данными по всем выбранным карточкам">{g.active.count} из {data.days.length} дн.</small>}
       </div>
      </td>
      <td>{num(g.ozon)}</td><td>{num(g.wb)}</td><td><strong>{num(g.rate)}</strong></td><td>{num(g.stock)}</td>
      <td><span className={g.cover==null?'':g.cover<=14?'cat-low':g.cover<=21?'cat-mid':''}>{num(g.cover)}</span></td>
     </tr>)}</tbody>
-   </table></div>:<p className="cat-note">{all.length?'Ничего не найдено. Измените поиск или фильтр.':'Нет карточек. Подключите кабинет и обновите данные.'}</p>}
+   </table></div>:<p className="cat-note">{all.length?'Ничего не найдено. Измените поиск или фильтр.':'Товары появятся после создания поставки или подключения кабинета.'}</p>}
    {rows.length>40&&<div className="cat-flex cat-range"><button disabled={!current} onClick={()=>setPage(current-1)}>Назад</button>
      {current+1} / {Math.ceil(rows.length/40)}<button disabled={(current+1)*40>=rows.length} onClick={()=>setPage(current+1)}>Далее</button></div>}
    {mode==='sales'&&market!=='ozon'&&data.accounts.some(a=>a.provisional.length>0)&&<p className="cat-note">Для части дней WB использована оперативная статистика до публикации подробного отчёта.</p>}
-   {item&&<ProductDialog mode={mode} setMode={setMode} initialTab={initialTab} key={item.id} item={item} all={all} accounts={accounts} days={data.days} close={()=>select(null)} save={save}/>}
+   {item&&<ProductDialog mode={mode} setMode={setMode} initialTab={initialTab} key={item.id} item={item} all={all} accounts={accounts} days={data.days} close={dismiss} save={save} api={api}/>}
   </>}
  </section>;
 }
