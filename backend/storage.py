@@ -19,6 +19,9 @@ class Store:
             try: os.chmod(parent,0o700)
             except OSError: pass
         with self.db() as c:
+            c.execute('''CREATE TABLE IF NOT EXISTS first_sales (
+                user_id TEXT NOT NULL, scope TEXT NOT NULL, day TEXT NOT NULL,
+                PRIMARY KEY(user_id,scope))''')
             c.execute('''CREATE TABLE IF NOT EXISTS snapshots (
                 id INTEGER PRIMARY KEY, client TEXT NOT NULL, kind TEXT NOT NULL,
                 at TEXT NOT NULL, payload TEXT NOT NULL)''')

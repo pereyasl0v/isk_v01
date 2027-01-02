@@ -1,0 +1,8 @@
+.first-sale{display:flex;align-items:center;flex-wrap:wrap;gap:6px 9px;margin-top:3px;font-size:12px;color:#51665e}
+.first-sale b{color:#213e34}
+.first-sale input{width:145px;max-width:100%;padding:5px 7px;min-height:32px;font-size:13px}
+.marketplace-account-info .first-sale button{min-height:30px;padding:4px 8px;font-size:12px;color:#14533f;background:#eef6f2;border:0;box-shadow:none;border-radius:7px}
+.marketplace-account-info .first-sale button:hover{background:#dceee4}
+.first-sale small,.first-sale [role=alert]{flex-basis:100%;font-size:12px}
+.first-sale [role=alert]{color:#a63636}
+@media(max-width:640px){.first-sale>span:first-child{width:100%}.first-sale input{font-size:16px}}

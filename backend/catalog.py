@@ -7,6 +7,7 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from .first_sale import confirmed_dates
 from .legacy import MOSCOW_TZ
 from .sales_finance import add_financial_sales
 
@@ -176,6 +177,7 @@ def read_catalog(request: Request, date_from: date, date_to: date):
     store = main.store
     with store.db() as db:
         revision, data = workspace(store, db, user)
+        starts = confirmed_dates(db, user)
     # A linked listing may be temporarily absent from its account snapshot.
     sizes = Counter(data['groups'].values())
     accounts, products = [], []
@@ -185,6 +187,11 @@ def read_catalog(request: Request, date_from: date, date_to: date):
                          'label': account['client_id'], 'updated': stocks.get('at'),
                          'provisional': provisional, 'warning': stocks.get('catalog_error')})
         for card in cards:
+            # Only fill missing sales before the confirmed date. Keep any actual
+            # transactions, orders and financial report coverage unchanged.
+            if scope in starts:
+                card['sales'] = [0 if value is None and day < starts[scope] else value
+                                 for day, value in zip(days, card['sales'])]
             group = data['groups'].get(card['key'], card['key'])
             card.update(group=group, retired=group in data.get('retired', {}), title=data['names'].get(group), linked=sizes[group] > 1)
         products.extend(cards)

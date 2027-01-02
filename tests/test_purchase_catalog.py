@@ -39,6 +39,35 @@ class PurchaseCatalogTest(unittest.TestCase):
             action=action, key=key, targets=targets, name=name, revision=self.catalog()['revision']))
         self.assertEqual(result.status_code, status, result.text)
 
+    def test_confirm_first_sale_per_account(self):
+        wb, oz = (key.rsplit(':',1)[0] for key in self.listings())
+        url = '/api/accounts/wb/'+wb.split(':')[1]+'/first-sale'
+        other = '/api/accounts/ozon/'+oz.split(':')[1]+'/first-sale'
+        self.store.save_digitization_day(wb,'2024-01-03',dict(items=[dict(quantity=1)]))
+        self.store.save_digitization_day(oz,'2024-01-01',dict(orders={'quantity':1}))
+        self.store.save_digitization_day(oz,'2024-01-05',dict(accrual_rows=[
+            dict(type_name='SaleCommission',amount=-1,seller_price=12,quantity=1,sku=123),
+            dict(type_name='SaleCommission',amount=1,seller_price=-12,quantity=1,sku=123)]))
+        self.assertEqual(self.client.get(other).json()['suggested'],'2024-01-05')
+        self.assertEqual(self.client.get(url).json()['suggested'],'2024-01-03')
+        def card(key):
+            return next(c for c in self.catalog()['cards'] if c['key']==key)
+        self.assertEqual(card(wb+':11')['sales'],[None,None])
+        for invalid in ['2024-01-04','2999-01-01','oops']:
+            self.assertEqual(self.client.put(url,json={'day':invalid}).status_code,422)
+        self.assertEqual(self.client.put(url,json={'day':'2024-01-02'}).status_code,200)
+        self.assertEqual(self.client.get(url).json()['confirmed'],'2024-01-02')
+        self.assertEqual(card(wb+':11')['sales'],[0,None])
+        self.assertEqual(card(wb+':11')['orders'],[None,None])
+        self.assertIsNone(self.client.get(other).json()['confirmed'])
+        self.assertEqual(self.client.put(other,json={'day':'2024-01-05'}).status_code,200)
+        self.assertEqual(card(oz+':22')['sales'],[0,0])
+        self.assertEqual(self.client.put(url,json={'day':None}).status_code,200)
+        self.assertEqual(card(wb+':11')['sales'],[None,None])
+        self.login('other')
+        self.assertEqual(self.client.get(url).status_code,404)
+        self.assertEqual(self.client.put(other,json={'day':None}).status_code,404)
+
     def listings(self):
         wb = self.store.upsert_wb_account(self.user,'wb-test','unused',seller_sid='seller')['id']
         oz = self.store.upsert_ozon_account(self.user,'123','unused',{})['id']

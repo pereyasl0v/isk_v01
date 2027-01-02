@@ -12,6 +12,7 @@ import OverviewGreeting from './OverviewGreeting';
 import AccountSwitcher from './AccountSwitcher';
 import StockInventoryLayout from './StockInventoryLayout';
 import ScrollTable from "./ScrollTable";
+import FirstSale from "./FirstSale";
 import React, {useEffect, useState, createContext, useContext, useRef} from 'react';
 import {createRoot} from 'react-dom/client';
 import {BrowserRouter, NavLink, Routes, Route, Navigate, useLocation, useNavigate} from 'react-router-dom';
@@ -518,6 +519,7 @@ function Connection(){
      {isOzon&&<small>Права: {account.roles?.join(', ')||'нет данных'}</small>}
      {isOzon&&<small>Срок действия ключа: {date(account.expires_at)}</small>}
      {!isOzon&&<small>Доступ: API Поставок (FBW)</small>}
+    {account.connected&&<FirstSale api={api} account={account}/>}
     </div>
    </div>
    <div className="account-actions marketplace-account-actions">
