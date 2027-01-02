@@ -521,7 +521,9 @@ class SyncJobs:
                     if section == 'stocks':
                         payload = api.stocks()
                         try:
-                            payload['fbs_stages'] = stages(api.fetch, start_day())
+                            articles = {}
+                            payload['fbs_stages'] = stages(api.fetch, start_day(), articles)
+                            payload['fbs_articles'] = articles
                         except (WildberriesApiError, ValueError, TypeError, KeyError, AttributeError):
                             # Missing Marketplace permissions must not discard inventory.
                             payload['fbs_stages'] = None

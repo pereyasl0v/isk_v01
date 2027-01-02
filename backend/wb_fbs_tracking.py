@@ -7,7 +7,7 @@ from .legacy import MOSCOW_TZ
 URL = 'https://marketplace-api.wildberries.ru/api/v3/orders'
 
 
-def stages(fetch, first):
+def stages(fetch, first, articles=None):
     cursor = 0
     tasks = {}
     while True:
@@ -18,6 +18,8 @@ def stages(fetch, first):
         for task in page['orders']:
             if task.get('rid'):
                 tasks[int(task['id'])] = str(task['rid'])
+                if articles is not None and task.get('nmId'):
+                    articles[str(task['rid'])] = str(task['nmId'])
         after = int(page['next'])
         if after <= cursor:
             raise ValueError('WB повторил страницу сборочных заданий')

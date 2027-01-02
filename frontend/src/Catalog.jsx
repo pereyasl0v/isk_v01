@@ -1,3 +1,4 @@
+import WbStockHistory from './WbStockHistory';
 import Fifo from './Fifo';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {ArrowDown,ArrowUp,ChevronDown,Pencil,ExternalLink,Link2,Search,Unlink,X} from 'lucide-react';
@@ -246,6 +247,7 @@ function ProductDialog({item,all,accounts,days,close,save,initialTab,mode,setMod
     {item.cards.map(c=><Listing key={c.key} mode={mode} card={c} account={accounts.get(c.account)} disabled={busy}
      detach={complete||item.local?()=>{if(window.confirm('Отделить «'+c.name+'» в самостоятельный товар? Файлы и заметки сохранятся.'))commit('detach',c.key)}:null}/>)}
     </div>
+    {item.cards.filter(c=>c.market==='wb').map(c=><WbStockHistory key={c.key} api={api} card={c} updated={accounts.get(c.account)?.updated}/>)}
     {!complete&&!choices.length&&<p className="cat-note">Нет свободных карточек для привязки.</p>}
     {choices.length>0&&<>
      <h3>Добавить карточку</h3>

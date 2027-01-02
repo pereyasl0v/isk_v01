@@ -9,11 +9,22 @@ from pydantic import BaseModel, Field
 
 from .catalog_movement import movement, movement_index
 from .wb_fbs_tracking import active_orders, start_day
+from .wb_stock_history import history as stock_history
 from .first_sale import confirmed_dates
 from .legacy import MOSCOW_TZ
 from .sales_finance import add_financial_sales
 
 router = APIRouter(prefix='/api/catalog')
+
+
+@router.get('/wb-history/{account_id}/{sku}')
+def wb_history(request: Request, account_id: str, sku: int, before: int | None = None):
+    from . import main
+    user = main.authenticated(request)['user_id']
+    account = main.store.get_wb_account(account_id, user)
+    if not account or not account['connected']:
+        raise HTTPException(404, 'Кабинет WB не найден.')
+    return stock_history(main.store, 'wb:'+account_id, str(sku), before)
 
 
 def sources(store, accounts):
