@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from .catalog_movement import movement, movement_index
+from .wb_fbs_tracking import active_orders, start_day
 from .first_sale import confirmed_dates
 from .legacy import MOSCOW_TZ
 from .sales_finance import add_financial_sales
@@ -56,11 +57,14 @@ def sources(store, accounts):
         for row in stocks.get('fbs_stocks') or []:
             seller[str(row['sku'])] += max(0, int(row.get('free_stock') or 0))
         grouped = movement_index(rows, wb)
+        active = active_orders(activity, stocks.get('fbs_stages'), str(start_day().date())) if wb else None
         for card in cards.values():
             sku = card['id'] if wb else card.get('sku')
             card['name'] = card.get('name') or card.get('offer_id') or card['id']
             known = rows is not None and sku and (wb or sku in balances)
             card['stock'] = balances[sku] if known else None
+            if wb:
+                card['fbsActive'] = active.get(sku, {}) if active is not None else None
             card.update(movement(grouped.get(sku), wb, sku, stocks.get('pending_fbw')))
             has_fbs = rows is not None if wb else stocks.get('fbs_stock_quantity') is not None
             card['seller'] = seller[sku] if has_fbs and sku else None

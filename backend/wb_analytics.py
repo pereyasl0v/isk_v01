@@ -7,6 +7,7 @@ from time import monotonic, sleep
 
 from .legacy import MOSCOW_TZ
 from .catalog_movement import wb_pending
+from .wb_fbs_tracking import stages, start_day
 from .wildberries import Wildberries, WildberriesApiError
 
 FINANCE = 'https://finance-api.wildberries.ru/api/finance/v1/sales-reports'
@@ -519,6 +520,11 @@ class SyncJobs:
                 try:
                     if section == 'stocks':
                         payload = api.stocks()
+                        try:
+                            payload['fbs_stages'] = stages(api.fetch, start_day())
+                        except (WildberriesApiError, ValueError, TypeError, KeyError, AttributeError):
+                            # Missing Marketplace permissions must not discard inventory.
+                            payload['fbs_stages'] = None
                         previous = store.latest(f'wb:{account_id}', 'wb_stocks') or {}
                         if 'catalog' not in payload and 'catalog' in previous:
                             payload['catalog'] = previous['catalog']

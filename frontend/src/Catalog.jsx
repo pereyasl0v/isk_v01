@@ -107,10 +107,21 @@ function Movement({card,wb}){
  const counts=[card.stock,...parts.map(([,n])=>n)];
  const total=counts.every(Number.isFinite)?counts.reduce((a,b)=>a+b,0):null;
  return <section className="cat-movement" aria-label="Движение на маркетплейсе">
-  <div><b>{wb?'FBW':'FBO'} · Движение</b><span>Шт.</span></div>
+  <div><b>{wb?'Отчёт складов WB':'FBO · Движение'}</b><span>Шт.</span></div>
   {parts.map(([label,count])=><div key={label}><span>{label}</span>
    <strong title={count==null?'Нет данных от площадки':undefined}>{num(count)}</strong></div>)}
-  <div className="cat-in-circulation"><b>Всего в обороте МП</b><strong>{num(total)}</strong></div>
+  <div className="cat-in-circulation"><b>{wb?'По складскому отчёту и приёмке':'Всего в обороте МП'}</b><strong>{num(total)}</strong></div>
+ </section>;
+}
+
+function FbsOrders({counts}){
+ const total=counts?Object.values(counts).reduce((a,b)=>a+b,0):null;
+ const labels={accepted:'Принято WB',pickup:'В пункте выдачи',pending:'Ожидают приёмки WB',unknown:'Без уточнения статуса'};
+ return <section className="cat-movement cat-fbs" aria-label="Активные заказы FBS">
+  <div><b>FBS · Активные заказы</b><strong>{num(total)}{total!=null?' шт.':''}</strong></div>
+  {counts&&Object.entries(labels).filter(([key])=>counts[key]>0).map(([key,label])=>
+   <div key={key}><span>{label}</span><strong>{num(counts[key])}</strong></div>)}
+  <small>Созданы за 30 дней, включая сегодня</small>
  </section>;
 }
 
@@ -135,6 +146,7 @@ function Listing({card,account,detach,disabled,mode}){
   <Coverage info={info}/>
   <Flow info={info}/>
   <Movement card={card} wb={wb}/>
+  {wb&&<FbsOrders counts={card.fbsActive}/>}
   <details>
    <summary><ChevronDown size={15}/> Подробнее</summary>
    <dl>{details.filter(([,v])=>v).map(([label,v])=><div key={label}><dt>{label}</dt><dd>{v}</dd></div>)}</dl>

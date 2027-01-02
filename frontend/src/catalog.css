@@ -155,3 +155,5 @@ dialog.cat-dialog.product-modal{margin:auto;padding:0;width:min(788px,96vw);max-
 .cat-movement strong{color:#253f34;font-size:13px}
 .cat-movement .cat-in-circulation{padding:9px 7px;background:#eff7f3;border-radius:8px;color:#17543e}
 .cat-movement .cat-in-circulation strong{color:inherit;font-size:15px}
+.cat-listing .cat-fbs>div:first-child{color:#185540;font-size:13px}
+.cat-listing .cat-fbs small{padding:0 6px;font-size:11px;color:#667970}
