@@ -1,3 +1,4 @@
+import Fifo from './Fifo';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {ArrowDown,ArrowUp,ChevronDown,Pencil,ExternalLink,Link2,Search,Unlink,X} from 'lucide-react';
 import {Link,useSearchParams} from 'react-router-dom';
@@ -197,7 +198,7 @@ function ProductDialog({item,all,accounts,days,close,save,initialTab,mode,setMod
     </div>
     <button className="product-modal-close" disabled={busy} onClick={dismiss} aria-label="Закрыть"><X size={19}/></button>
    </div>
-   <div className="cat-tabs">{['Обзор','Маркетплейсы',...(item.local?['Поставки']:[]),'Документы и заметки'].map(t=>
+   <div className="cat-tabs">{['Обзор','Маркетплейсы',...(item.local?['Поставки','Движение товара']:[]),'Документы и заметки'].map(t=>
     <button key={t} aria-pressed={tab===t} onClick={()=>{if(t!==tab&&leave()){unsaved.current=false;setTab(t)}}}>{t}</button>)}</div>
    {hasCards&&(tab==='Маркетплейсы'||tab==='Обзор')&&<div className="cat-modebar">
     <ModeSwitch mode={mode} setMode={setMode}/>
@@ -241,6 +242,7 @@ function ProductDialog({item,all,accounts,days,close,save,initialTab,mode,setMod
     </div>}
    </>}
    {tab==='Поставки'&&<Purchases api={api} id={item.id}/>}
+   {tab==='Движение товара'&&<Fifo api={api} id={item.id}/>}
    {tab==='Документы и заметки'&&<ProductDetails key={item.id} embedded unsaved={unsaved} product={item.local?{account:"isk",id:item.id,group:item.id}:item.cards[0]}/>}
    {error&&<p role="alert" className="notice">{error}</p>}
   </div>
