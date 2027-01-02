@@ -138,8 +138,10 @@ def finance(request: Request, market: Literal['wb','ozon'], account_id: str, dat
         missing_details = sum(bool(needs_details(row)) for row in days)
         if missing_details or missing or pending:
             job = jobs.get(account_id)
-            return dict(missing=missing+pending, details=missing_details,
-                        running=job.get('running'), error=job.get('error') if missing_details else None)
+            matching = any(str(date_from) <= day <= str(date_to) for day in job.get('detail_days', ()))
+            return dict(missing=missing+pending, details=missing_details, running=job.get('running'),
+                        loading_details=matching and job.get('running'),
+                        error=job.get('error') if matching and missing_details else None)
         report = dict(wb_finance.combine(days), start=str(date_from), end=str(date_to))
         return dict(report=report, rate=store.wb_finance_inputs(account_id)['tax_rate'],
                     **wb_breakdown(days, report['totals']))
@@ -201,7 +203,7 @@ def backfill(store, account_id, token, dates):
         error = 'Не удалось получить детализацию WB. Повторите позже.'
     finally:
         with jobs.lock:
-            jobs.status[account_id] = {'running': False, 'error': error}
+            jobs.status[account_id] = {'running': False, 'error': error, 'detail_days': list(map(str, dates))}
 
 
 @router.post('/finance/wb/{account_id}/details')
@@ -221,5 +223,7 @@ def load_details(request: Request, account_id: str, date_from: date, date_to: da
         raise HTTPException(409, 'Обновите токен WB.') from None
     if not jobs.begin(account_id):
         raise HTTPException(409, 'Дождитесь завершения обновления WB.')
+    with jobs.lock:
+        jobs.status[account_id]['detail_days'] = list(map(str, dates))
     background.add_task(backfill, main.store, account_id, token, dates)
     return {'started': True}

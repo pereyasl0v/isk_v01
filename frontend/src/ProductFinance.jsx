@@ -89,11 +89,11 @@ export default function ProductFinance({api,item,accounts,days}){
     return {card,row:itemFinance(data,card,index,rules,taxRate(accounts.get(card.account)))};
    }catch(e){return {card,error:e.message}}
   }
-  async function refresh(){
-   const results=await Promise.all(cards.map(load));
+  async function refresh(previous=[]){
+   const results=await Promise.all(cards.map((card,i)=>previous[i]?.row?previous[i]:load(card)));
    if(!active)return;
    set({query,results});
-   if(results.some(s=>s.running&&s.details))timer=setTimeout(refresh,4000);
+   if(results.some(s=>s.running&&s.details))timer=setTimeout(()=>refresh(results),4000);
   }
   set(null);fail('');
   refresh();
@@ -120,14 +120,14 @@ export default function ProductFinance({api,item,accounts,days}){
   </div>
   {!results&&<small role="status">Считаем прибыль…</small>}
   {disconnected&&<small className="cat-partial">Нет данных одной из связанных площадок.</small>}
-  {results?.map(({card,row,details,missing,running,error})=>{
+  {results?.map(({card,row,details,missing,running,loading_details,error})=>{
    const note=row?.error||error||(row?.partial?'Предварительно · неполная история':'');
    if(!details&&!missing&&!note)return null;
    return <div key={card.key} className="pf-alert" role="status">
     <strong>{marketNames[card.market]}</strong>
     {missing>0&&<span>Нет закрытых отчётов за {missing} дн. Проверьте «Оцифровку».</span>}
     {note&&<span>{note}</span>}
-    {details>0&&(running?<span>Загружаем детализацию WB…</span>:
+    {details>0&&(running?<span>{loading_details?'Загружаем детализацию WB…':'Ждём завершения обновления кабинета…'}</span>:
      <button disabled={busy} onClick={()=>sync(card)}>Загрузить детализацию WB за {details} дн.</button>)}
    </div>
   })}

@@ -74,6 +74,10 @@ class FinanceTest(unittest.TestCase):
             with patch.object(main,'store',store), patch.object(main,'authenticated',return_value={'user_id':user}) as auth:
                 http = TestClient(main.app,headers={'origin':'http://localhost:8000'})
                 self.assertEqual(http.get(path).json()['details'],1)
+                with patch('backend.product_finance.jobs.get', return_value={'running':True}):
+                    self.assertFalse(http.get(path).json()['loading_details'])
+                with patch('backend.product_finance.jobs.get', return_value={'running':True,'detail_days':[date]}):
+                    self.assertTrue(http.get(path).json()['loading_details'])
                 self.assertEqual(enrich(store,scope,{date:dict(fresh,items=[])}),0)
                 self.assertEqual(enrich(store,scope,{date:fresh}),1)
                 self.assertEqual(enrich(store,scope,{date:fresh}),0)
