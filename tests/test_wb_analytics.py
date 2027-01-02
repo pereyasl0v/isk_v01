@@ -75,8 +75,9 @@ class WbAnalyticsTests(unittest.TestCase):
         row = {'nmId': 10, 'chrtId': 12, 'warehouseId': 5, 'warehouseName': 'Склад WB РФ',
                'quantity': 0, 'inWayToClient': 0}
         with patch.object(client, 'fetch', side_effect=[{'data': {'items': [row]}}, {},
-             {'data': {'items': [{'nmID': 10, 'name': 'Размерный товар'}]}}, {'cards': []}]) as fetch:
+             {'data': {'items': [{'nmID': 10, 'name': 'Размерный товар'}]}}, [], {'cards': []}]) as fetch:
             data = client.stocks()
+        self.assertEqual(data['pending_fbw'], {})
         self.assertEqual(fetch.call_args_list[2].kwargs['body']['nmIDs'], [10])
         self.assertEqual(data['products'], {'10': 'Размерный товар'})
         result = data['rows'][0]
@@ -89,7 +90,7 @@ class WbAnalyticsTests(unittest.TestCase):
         client = AnalyticsClient('token')
         row = {'nmId': 10, 'chrtId': 12, 'quantity': 1}
         with patch.object(client, 'fetch', side_effect=[{'data': {'items': [row]}}, {},
-                                                       WildberriesApiError('Лимит'), WildberriesApiError('Нет доступа к контенту')]):
+                                                       WildberriesApiError('Лимит'), [], WildberriesApiError('Нет доступа к контенту')]):
             result = client.stocks()
         self.assertEqual(result['rows'][0]['quantity'], 1)
         self.assertEqual(result['products'], {})
