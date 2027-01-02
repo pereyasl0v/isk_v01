@@ -17,8 +17,13 @@
 .fifo-events :first-child:is(td,th){text-align:left}
 @media(max-width:580px){.fifo-summary{grid-template-columns:1fr}.fifo-summary span{display:flex;align-items:center;justify-content:space-between}.fifo-summary b{font-size:16px;margin:0}}
 .fifo-sub{display:block;font-size:10px!important;line-height:1.55}
-.fifo-mode{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;font-weight:600;color:#254639;margin:6px 0 14px}
-.fifo-mode>div{display:flex;background:#e8f0ec;border-radius:10px;padding:3px}
-.fifo-mode button{font-size:12px;border:0;background:transparent;box-shadow:none;padding:7px 12px;color:#476154;border-radius:8px}
-.fifo-mode button[aria-pressed=true]{background:#14533f;color:white}
-.fifo-mode small{color:#5d7066;font-size:11px;font-weight:450}
+.fifo-status{font-size:13px;color:#835015;padding:10px;background:#fff7e6;border-radius:9px}
+.fifo-edit{margin-top:14px;color:#34584a;font-size:12px}
+.fifo-edit summary{cursor:pointer;font-weight:600;width:fit-content;padding:6px 0}
+.fifo-edit label{display:grid;gap:4px;max-width:100%;margin-top:8px}
+.fifo-edit :is(input,select){min-width:0;max-width:100%;height:38px;font-size:13px}
+.fifo-edit>label{width:min(430px,100%)}
+.fifo-edit form,.fifo-edit>div{display:flex;gap:12px;align-items:end;flex-wrap:wrap}
+.fifo-edit>div{align-items:center;padding:8px 0;border-bottom:1px solid #e6ede8}
+.fifo-edit button{font-size:12px;padding:8px 12px}
+.fifo-edit [role=alert]{color:#a73535}

@@ -155,7 +155,7 @@ export default function Digitization({state,digi,act,showComparisons=true,autoLo
 
  const m=digi?.metrics||{};
  const c=digi?.components||{};
- const fifo=useFifoMode(state.account_id,'ozon',digi,comparisonDigi,costs);
+ const fifo=useFifoMode(state.account_id,'ozon',digi,comparisonDigi,costs,productCosts.loaded);
  const previousMetrics=useMemo(()=>calculateDigitizationPeriodMetrics(comparisonDigi,costs,settings,fifo.previousCogs),[comparisonDigi,costs,settings,fifo.previousCogs]);
  const invalid=dateFrom&&dateTo&&dateFrom>dateTo;
  const comparisonCutoff=digi?.effective_to&&digi?.to&&digi.effective_to!==digi.to;
@@ -178,13 +178,10 @@ export default function Digitization({state,digi,act,showComparisons=true,autoLo
  const compensationWithPoints=discount;
  const foreignCommission=n(c.marketplace_buyout_commission);
 
- const soldRows=(digi?.products||[]).filter(r=>n(r.sales_quantity)!==0);
  const hasCost=sku=>costs[String(sku)]?.cost!=null;
- const costCoverage=soldRows.filter(r=>hasCost(r.sku)).length;
- const allSoldCosts=soldRows.length>0&&costCoverage===soldRows.length;
  const saleUnitCost=sku=>n(costs[String(sku)]?.cost)+n(costs[String(sku)]?.fulfillment);
  const stockUnitCost=sku=>saleUnitCost(sku)+n(costs[String(sku)]?.vat);
- const cogs=fifo.enabled?fifo.cogs:allSoldCosts?round(soldRows.reduce((sum,row)=>sum+n(row.sales_quantity)*saleUnitCost(row.sku),0)):null;
+ const cogs=fifo.cogs;
  const averageCogs=cogs!==null&&n(salesQty)>0?round(cogs/n(salesQty)):null;
 
  const taxBase=sales===null?null:round(sales+compensationWithoutPoints-foreignCommission);
@@ -250,7 +247,6 @@ export default function Digitization({state,digi,act,showComparisons=true,autoLo
    const product=catalogBySku.get(sku);
    return {sku,name:product?.name||product?.offer_id||'Товар',article:product?.id??'—',sales:salesBySku.get(sku)};
   }).sort((a,b)=>a.name.localeCompare(b.name,'ru'));
- const missingProfitCosts=soldRows.length-costCoverage;
  const operations=digi?.operation_types||[];
 
  return <ComparisonVisibilityContext.Provider value={showComparisons}>
@@ -277,7 +273,7 @@ export default function Digitization({state,digi,act,showComparisons=true,autoLo
    <Metric label="Хранение" value={storage} note={pct(percent(storage,realization))} icon={Boxes} comparison={compareMetric(storage,previousMetrics?.storage)} direction="lower"/>
    <Metric label="Плат. приемка" value={paidAcceptance} note={pct(percent(paidAcceptance,realization))} comparison={compareMetric(paidAcceptance,previousMetrics?.paidAcceptance)} direction="lower"/>
    <Metric label="Прочие удержания" value={other} note={pct(percent(other,realization))} comparison={compareMetric(other,previousMetrics?.other)} direction="lower"/>
-   <Metric label="Себестоимость продаж" value={cogs} note={fifo.enabled?'FIFO по датам':cogs===null?`Заполните СС для ${missingProfitCosts} SKU`:pct(percent(cogs,realization))} icon={Calculator} comparison={compareMetric(cogs,previousMetrics?.cogs)} direction="lower"/>
+   <Metric label="Себестоимость продаж" value={cogs} note={fifo.label} icon={Calculator} comparison={compareMetric(cogs,previousMetrics?.cogs)} direction="lower"/>
    <Metric label="Налог УСН" value={taxes} note={pct(percent(taxes,realization))} icon={ReceiptText} comparison={compareMetric(taxes,previousMetrics?.taxes)} direction="lower"/>
    <Metric label="Налоговая База" value={taxBase} comparison={compareMetric(taxBase,previousMetrics?.taxBase)} direction="higher"/>
    <Metric label="Номинальная комиссия" value={commission} note={pct(percent(commission,realization))} icon={ReceiptText} comparison={compareMetric(commission,previousMetrics?.commission)} direction="lower"/>
@@ -316,7 +312,7 @@ export default function Digitization({state,digi,act,showComparisons=true,autoLo
     {!productCosts.loaded&&!productCosts.loading&&<button type="button" onClick={productCosts.retryLoad}>Повторить загрузку</button>}
    </div>}
    {productRows.length>0?<ScrollTable label="Продажи и себестоимость по артикулам" stickyColumn><table className="digitization-sales-table"><thead><tr>
-    <th>Товар</th><th>Артикул</th><th>{fifo.enabled?'Ручная цена, ₽':'Себестоимость, ₽'}</th><th>Себестоимость (капитализация) / 1 шт.</th>
+    <th>Товар</th><th>Артикул</th><th>Средняя за штуку, ₽</th><th>Себестоимость (капитализация) / 1 шт.</th>
     <th>Продажи, шт.</th><th>Реализация</th><th>Продажи</th><th>Доля в общей выручке</th><th>Себестоимость продаж</th>
    </tr></thead><tbody>
     {productRows.map(({sku,name,article,sales})=>{
@@ -324,18 +320,15 @@ export default function Digitization({state,digi,act,showComparisons=true,autoLo
      const capitalization=unitCost===null?null:money(stockUnitCost(sku));
      return <tr key={sku}>
       <td>{name}</td><td>{article}</td>
-      <td><input aria-label={`Себестоимость, ₽ — ${name}`} style={{width:120}} type="number" min="0" step="0.01" max="1000000000" value={productCosts.drafts[sku]??costs[sku]?.cost??''} placeholder="—"
-       disabled={fifo.enabled||!productCosts.loaded||productCosts.importing||productCosts.pending[sku]}
-       onChange={e=>productCosts.edit(sku,e.currentTarget.value)}
-       onBlur={e=>productCosts.save(sku,e.currentTarget.value,e.currentTarget.validity.badInput)}
-       onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/></td>
+      <td>{sales?.sales_quantity&&fifo.current?.amounts?.has(sku)?money(fifo.current.amounts.get(sku)/sales.sales_quantity):'—'}</td>
       <td>{unitCost??'—'}{capitalization!==unitCost&&<> ({capitalization})</>}</td>
       <td>{count(sales?.sales_quantity)}</td><td>{money(sales?.realization)}</td><td>{money(sales?.sales_amount)}</td>
       <td>{sales&&realization?pct(round(n(sales.realization)/realization*100)):'—'}</td>
-      <td>{fifo.enabled?money(fifo.current?.amounts?.get(sku)??null):sales&&unitCost!==null?money(round(n(sales.sales_quantity)*saleUnitCost(sku))):'—'}</td>
+      <td>{money(fifo.current?.amounts?.get(sku))}{fifo.current?.adjusted?.has(sku)&&<small> · скорр.</small>}</td>
      </tr>;
     })}
    </tbody></table></ScrollTable>:<div className="empty"><Calculator size={34}/><h3>Нет товаров</h3><p>Сначала обновите товары и оцифровку.</p></div>}
+   {fifo.editor(productRows.map(p=>({...p,articleName:p.name})))}
   </DigitizationSection>} expenses={<DigitizationSection title="Налоги">
    <div className="max-w-xs">
     <label className="field">УСН, %<input type="number" min="0" step="0.01" value={settings.taxRate} onChange={e=>saveSetting('taxRate',e.target.value)}/></label>

@@ -52,11 +52,11 @@ export async function financeHistory(get,account,market,end){
  return result;
 }
 
-export function priceReport(index,market,report,costs={}){
+export function priceReport(index,market,report,costs={},rules=[]){
  if(!report||!index)return null;
  const wb=market==='wb',channel=marketNames[market];
  const from=wb?report.start:report.since,to=wb?report.end:report.effective_to||report.to;
- const quantities=new Map(),amounts=new Map();
+ const quantities=new Map(),amounts=new Map(),adjusted=new Set();
  for(const row of (wb?report.items:report.products)||[]){
   const code=String(wb?row.nmId:row.sku);
   quantities.set(code,(quantities.get(code)||0)+Number((wb?row.quantity:row.sales_quantity)||0));
@@ -67,17 +67,31 @@ export function priceReport(index,market,report,costs={}){
  for(const code of new Set([...index.keys(),...quantities.keys()])){
   const group=index.get(code),qty=quantities.get(code)||0;
   if(!group&&!qty)continue;
-  if(!group||group.lots[0].receivedOn>to){
-   if(!qty)continue;
-   return {error:'Нет принятой партии для артикула '+code};
+  const prices=rules.filter(r=>r.code===code&&r.start<=to&&r.end>=from);
+  const fixed=prices.find(r=>r.start<=from&&r.end>=to);
+  const fee=wb?0:Math.round(qty*Number(costs[code]?.fulfillment||0)*100);
+  let subtotal=fee;
+  if(!group||group.lots[0].receivedOn>to||group.error){
+   if(!qty&&!group?.error)continue;
+   if(!fixed)return {error:group?.error?code+' · '+group.error:'Нет принятой партии для артикула '+code};
+   subtotal+=fixed.cents*qty;
+   adjusted.add(code);
+  }else{
+   const days=group.daily.filter(r=>r.day>=from&&r.day<=to&&r.sales[channel]);
+   if(days.reduce((s,r)=>s+r.sales[channel],0)!==qty)return {error:'Количество расходится с отчётом по артикулу '+code};
+   for(const day of days){
+    const price=prices.find(r=>r.start<=day.day&&r.end>=day.day);
+    if(price){
+     subtotal+=price.cents*day.sales[channel];
+     adjusted.add(code);
+    }else{
+     if(group.partial)partial=true;
+     subtotal+=day.channels[channel];
+    }
+   }
   }
-  if(group.error)return {error:code+' · '+group.error};
-  const days=group.daily.filter(r=>r.day>=from&&r.day<=to&&r.sales[channel]);
-  if(days.reduce((s,r)=>s+r.sales[channel],0)!==qty)return {error:'Количество расходится с отчётом по артикулу '+code};
-  if(days.length&&group.partial)partial=true;
-  const subtotal=days.reduce((s,r)=>s+r.channels[channel],0)+(wb?0:Math.round(qty*Number(costs[code]?.fulfillment||0)*100));
   amounts.set(code,subtotal/100);
   cents+=subtotal;
  }
- return {total:cents/100,amounts,partial};
+ return {total:cents/100,amounts,partial,adjusted};
 }

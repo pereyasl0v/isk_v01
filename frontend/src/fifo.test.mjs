@@ -75,3 +75,24 @@ test('two accounts consume shared lots even if the report is for WB only',async(
  const index=await financeHistory(get,'w','wb','2026-01-02');
  assert.equal(index.get('1').daily[1].channels.WB,4000);
 });
+test('corrections only replace matching sales days and preserve FIFO consumption',()=>{
+ const lots=[lot('01',2,10),lot('03',3,20)];
+ const {daily}=fifo(lots,[day('01',1,0),day('02',1,0),day('03',1,0)]);
+ const index=new Map([['1',{lots,daily}]]);
+ const rules=[{code:'1',start:'02',end:'02',cents:999}];
+ const report={start:'01',end:'03',items:[{nmId:1,quantity:3}]};
+ const value=priceReport(index,'wb',report,{},rules);
+ assert.equal(value.total,39.99);
+ assert.ok(value.adjusted.has('1'));
+ assert.equal(priceReport(index,'wb',report).total,40);
+ assert.equal(priceReport(index,'wb',{start:'03',end:'03',items:[{nmId:1,quantity:1}]},{},rules).total,20);
+ assert.ok(priceReport(new Map(),'wb',report,{},rules).error);
+ assert.equal(priceReport(new Map(),'wb',report,{},[{...rules[0],start:'01',end:'03'}]).total,29.97);
+});
+test('Ozon fulfillment remains separate from dated price',()=>{
+ const lots=[lot('01',2,10)];
+ const {daily}=fifo(lots,[day('01',0,2)]);
+ const report={since:'01',to:'01',metrics:{sales_quantity:2},products:[{sku:1,sales_quantity:2}]};
+ const value=priceReport(new Map([['1',{lots,daily}]]),'ozon',report,{1:{fulfillment:3}},[{code:'1',start:'01',end:'01',cents:1200}]);
+ assert.equal(value.total,30);
+});

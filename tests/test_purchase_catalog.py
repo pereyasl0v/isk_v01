@@ -68,6 +68,22 @@ class PurchaseCatalogTest(unittest.TestCase):
         self.assertEqual(self.client.get(url).status_code,404)
         self.assertEqual(self.client.put(other,json={'day':None}).status_code,404)
 
+    def test_fifo_override_scope_and_dates(self):
+        wb, oz = (key.split(':')[1] for key in self.listings())
+        url = '/api/accounts/wb/'+wb+'/fifo-overrides'
+        body = dict(code='11',start='2024-01-01',end='2024-01-03',cents=3500)
+        first = self.client.post(url,json=body)
+        self.assertEqual(first.status_code,200,first.text)
+        self.assertEqual(self.client.get(url).json()[0]['cents'],3500)
+        self.assertEqual(self.client.post(url,json={**body,'start':body['end']}).status_code,409)
+        self.assertEqual(self.client.post(url,json={**body,'cents':-1}).status_code,422)
+        self.assertEqual(self.client.get('/api/accounts/ozon/'+oz+'/fifo-overrides').json(),[])
+        target = url+'/'+first.json()[0]['id']
+        self.assertEqual(self.client.delete(target).json(),[])
+        self.login('foreign')
+        self.assertEqual(self.client.post(url,json=body).status_code,404)
+        self.assertEqual(self.client.delete(target).status_code,404)
+
     def listings(self):
         wb = self.store.upsert_wb_account(self.user,'wb-test','unused',seller_sid='seller')['id']
         oz = self.store.upsert_ozon_account(self.user,'123','unused',{})['id']

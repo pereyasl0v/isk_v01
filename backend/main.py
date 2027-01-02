@@ -32,6 +32,7 @@ from .digitization import summarize as digitization_summarize
 from .digitization_cache import combine_digitization_days, download_digitization_day, requested_days, manual_digitization_latest_day
 from .catalog import router as catalog_router
 from .first_sale import router as first_sale_router
+from .fifo_overrides import router as fifo_overrides_router
 from .product_documents import router as product_documents_router
 from .analytics_export import router as analytics_export_router
 from .purchase_shipment_documents import router as purchase_shipment_documents_router
@@ -126,6 +127,7 @@ app.include_router(market_router,dependencies=[Depends(authenticated)])
 app.include_router(product_documents_router)
 app.include_router(catalog_router)
 app.include_router(first_sale_router)
+app.include_router(fifo_overrides_router)
 app.include_router(analytics_export_router)
 app.include_router(purchase_shipment_documents_router)
 app.include_router(purchase_receipts_router)
