@@ -6,7 +6,7 @@ import {loadLedger} from './fifo.mjs';
 import './fifo.css';
 
 const rub=value=>value==null?'—':num(value)+' ₽';
-export default function Fifo({api,id}){
+export default function Fifo({api,id,days}){
  const [result,set]=useState({});
  useEffect(()=>{
   let active=true;
@@ -19,6 +19,9 @@ export default function Fifo({api,id}){
  const {data}=result;
  if(data===undefined)return <p role="status">Сверяем приёмки и продажи…</p>;
  if(!data)return <p>За завершённые дни нет принятых годных единиц.</p>;
+ const from=days[0],to=days.at(-1);
+ const selected=data.daily.filter(r=>r.day>=from&&r.day<=to).reverse();
+ const amount=selected.reduce((sum,r)=>sum+r.cents,0);
  const warnings=Object.entries(data.missing).map(([name,n])=>name+' · без данных '+n+' дн.');
  if(data.live)warnings.push('Оперативные данные за '+data.live+' дн.');
  return <section className="fifo">
@@ -31,6 +34,19 @@ export default function Fifo({api,id}){
   </div>
   <div>Принято {num(data.accepted)} шт. · Продано за вычетом возвратов {num(data.sold)} шт.
    {Object.entries(data.totals).map(([market,n])=><span key={market}> · {market} {num(n)}</span>)}</div>
+  <details open>
+   <summary><span>Себестоимость продаж</span><strong>{rub(amount/100)}</strong>
+    <small>{displayDate(from)} — {displayDate(to)} · WB {rub(selected.reduce((s,r)=>s+r.channels.WB,0)/100)} · Ozon {rub(selected.reduce((s,r)=>s+r.channels.Ozon,0)/100)}</small>
+   </summary>
+   {!selected.length?<p>Нет списаний за выбранный период</p>:<div className="fifo-events">
+    <table aria-label="Себестоимость по датам продаж"><thead><tr><th>Дата</th><th>Партия · шт. × ₽</th><th>Итого</th></tr></thead>
+    <tbody>{selected.map(r=><tr key={r.day}>
+     <td>{displayDate(r.day)}<small className="fifo-sub">WB {num(r.sales.WB)} · Ozon {num(r.sales.Ozon)}</small></td>
+     <td>{r.parts.length?r.parts.map((p,i)=><div key={i}>{p.qty} × {num(p.price)}<small className="fifo-sub">{p.name}</small></div>):'Взаимозачёт'}</td>
+     <td><b>{rub(r.cents/100)}</b><small className="fifo-sub">WB {rub(r.channels.WB/100)}<br/>Ozon {rub(r.channels.Ozon/100)}</small></td>
+    </tr>)}</tbody></table>
+   </div>}
+  </details>
   <b>История партий FIFO</b>
   {data.lots.map(lot=><details key={lot.id+':'+lot.line}>
    <summary><span>{lot.name} · {displayDate(lot.receivedOn)}</span>

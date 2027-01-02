@@ -272,7 +272,7 @@ function ProductDialog({item,all,accounts,days,close,save,initialTab,mode,setMod
     </div>}
    </>}
    {tab==='Поставки'&&<Purchases api={api} id={item.id}/>}
-   {tab==='Движение товара'&&<Fifo api={api} id={item.id}/>}
+   {tab==='Движение товара'&&<Fifo api={api} id={item.id} days={days}/>}
    {tab==='Документы и заметки'&&<ProductDetails key={item.id} embedded unsaved={unsaved} product={item.local?{account:"isk",id:item.id,group:item.id}:item.cards[0]}/>}
    {error&&<p role="alert" className="notice">{error}</p>}
   </div>

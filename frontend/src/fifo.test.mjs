@@ -33,3 +33,45 @@ test('uses actual good units, ignores transit, orders and unrelated cards, indic
  assert.equal(r.value,75);
  assert.equal(r.lots.length,1);
 });
+
+import {priceReport,financeHistory} from './fifo-finance.mjs';
+import {wbPeriodMetrics} from './wb-finance-metrics.mjs';
+import {calculateDigitizationPeriodMetrics} from './digitization-comparison.mjs';
+
+test('daily COGS consumes earlier sales before a subperiod, exact to a kopeck',()=>{
+ const rows=[lot('01',3,100/3),lot('03',2,45)];
+ const data=fifo(rows,[day('01',1,0),day('02',1,0),day('03',1,1)]);
+ assert.deepEqual(data.daily.map(d=>d.cents),[3333,3334,7833]);
+ assert.equal(data.daily[2].channels.WB+data.daily[2].channels.Ozon,7833);
+ assert.deepEqual(data.daily[2].parts.map(p=>p.qty),[1,1]);
+ const index=new Map([['1',{lots:rows,daily:data.daily}]]);
+ const rpt={start:'03',end:'03',items:[{nmId:1,quantity:1}]};
+ const wb=priceReport(index,'wb',rpt);
+ const oz=priceReport(index,'ozon',{since:'03',to:'03',metrics:{sales_quantity:1},products:[{sku:1,sales_quantity:1}]},{1:{fulfillment:5}});
+ assert.equal(Math.round((wb.total+oz.total)*100),8333);
+ assert.ok(priceReport(index,'wb',{...rpt,items:[{nmId:1,quantity:8}]}).error);
+ assert.ok(priceReport(new Map(),'wb',rpt).error);
+});
+test('opposing movements preserve channel totals and no new stock is created',()=>{
+ const r=fifo([lot('01',4,53)],[day('01',1,1),day('02',-1,1),day('03',-1,0)]);
+ assert.deepEqual(r.daily.map(d=>d.cents),[10600,0,-5300]);
+ assert.deepEqual(r.daily[1].channels,{WB:-5300,Ozon:5300});
+ assert.equal(r.balance,3);
+});
+test('financial reporting changes profit without overwriting manual prices',()=>{
+ const inputs={loaded:true,values:{tax_rate:0,costs:{'1||':5}}};
+ const report={start:'2026-01-01',end:'2026-01-01',items:[{nmId:1,quantity:1}],totals:{sales:100,payable:100},reports:[{detail:true}]};
+ assert.equal(wbPeriodMetrics(report,inputs,30).values.profit,70);
+ assert.equal(wbPeriodMetrics(report,inputs,null).values.profit,null);
+ assert.equal(wbPeriodMetrics(report,inputs).values.profit,95);
+ const oz={metrics:{sales_amount:100,sales_quantity:1},products:[{sku:1,sales_quantity:1}]};
+ assert.equal(calculateDigitizationPeriodMetrics(oz,{},{taxRate:0},30).cleanProfit,70);
+});
+test('two accounts consume shared lots even if the report is for WB only',async()=>{
+ const items=[{...lot('2026-01-01',2,30),product:'p'},{...lot('2026-01-02',4,40),product:'p'}];
+ const get=async path=>path.includes('fifo-lots')?{items,revision:1}:{revision:1,accounts:[],days:['2026-01-01','2026-01-02'],products:[{id:'p',markets:['wb','ozon']}],cards:[
+  {id:'1',account:'w',market:'wb',group:'p',sales:[0,1]},
+  {sku:'2',account:'o',market:'ozon',group:'p',sales:[2,0]}]};
+ const index=await financeHistory(get,'w','wb','2026-01-02');
+ assert.equal(index.get('1').daily[1].channels.WB,4000);
+});

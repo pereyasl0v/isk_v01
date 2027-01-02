@@ -54,7 +54,7 @@ export function comparisonTone(comparison, direction = 'higher') {
 }
 
 /** Recalculate period-derived cards with the same locally configured costs and tax settings. */
-export function calculateDigitizationPeriodMetrics(digi, costs = {}, settings = {}) {
+export function calculateDigitizationPeriodMetrics(digi, costs = {}, settings = {}, fifoCost) {
   if (!digi?.metrics) return null;
   const m = digi.metrics;
   const c = digi.components || {};
@@ -80,7 +80,7 @@ export function calculateDigitizationPeriodMetrics(digi, costs = {}, settings = 
   const hasCost = row => costs[String(row.sku)]?.cost != null;
   const allSoldCosts = soldRows.length > 0 && soldRows.every(hasCost);
   const unitCost = sku => number(costs[String(sku)]?.cost) + number(costs[String(sku)]?.fulfillment);
-  const cogs = allSoldCosts
+  const cogs = fifoCost !== undefined ? fifoCost : allSoldCosts
     ? round(soldRows.reduce((sum, row) => sum + number(row.sales_quantity) * unitCost(row.sku), 0))
     : null;
   const averageCogs = cogs !== null && number(salesQuantity) > 0 ? round(cogs / number(salesQuantity)) : null;

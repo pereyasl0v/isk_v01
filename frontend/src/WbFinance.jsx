@@ -1,3 +1,4 @@
+import {useFifoMode} from './FifoMode';
 import {costKey,wbPeriodMetrics} from './wb-finance-metrics.mjs';
 import {compareMetric} from './digitization-comparison.mjs';
 import DigitizationOperations from './DigitizationOperations';
@@ -11,15 +12,21 @@ const number=value=>value==null?'—':format.format(value);
 const money=value=>value==null?'—':number(value)+' ₽';
 
 export default function WbFinance({data:snapshot,previous,accountId,api,Table}){
+ const fifo=useFifoMode(accountId,'wb',snapshot,previous);
  const inputs=useWbFinanceInputs(accountId,api);
  const {tax_rate:taxRate}=inputs.values;
  if(!snapshot)return <p className="notice">Читаем ежедневные отчёты из внутренней базы…</p>;
- const {dayCount,reports,items,complete,covered,reportedDays,periodComplete,values}=wbPeriodMetrics(snapshot,inputs);
- const prior=wbPeriodMetrics(previous,inputs);
+ const {dayCount,reports,items,complete,covered,reportedDays,periodComplete,values}=wbPeriodMetrics(snapshot,inputs,fifo.cogs);
+ const prior=wbPeriodMetrics(previous,inputs,fifo.previousCogs);
  const {sales:realized,profit,tax}=values;
  function metric(key,label,extra={}){
   return {label,value:values[key],...extra,
    comparison:periodComplete&&prior?.periodComplete?compareMetric(values[key],prior.values[key]):null};
+ }
+ const grouped=new Map();
+ if(fifo.enabled)for(const item of items){
+  const key=String(item.nmId),prev=grouped.get(key);
+  grouped.set(key,prev?{...prev,size:'—',barcode:'—',quantity:prev.quantity+item.quantity}:item);
  }
  const metrics=[
   metric('profit',periodComplete?'Чистая прибыль / Маржинальность':'Чистая прибыль (предварительно)',
@@ -42,21 +49,22 @@ export default function WbFinance({data:snapshot,previous,accountId,api,Table}){
    onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();inputs.save(kind,key,event.currentTarget.validity.badInput)}}}/>;
  }
  return <DigitizationLayout header={<>
+  {fifo.control}
   {inputs.error&&<p className="notice" role="alert">{inputs.error} {!inputs.loaded&&<button type="button" onClick={inputs.retry}>Повторить</button>}</p>}
   {!inputs.loaded&&!inputs.error&&<p className="muted" role="status">Читаем себестоимость и расходы из базы…</p>}
   {Object.keys(inputs.pending).length>0&&<p className="muted" role="status">Сохраняем в базе…</p>}
   {!reports.length?<p className="notice">WB пока не опубликовал ежедневные отчёты за выбранные даты. Это не означает, что продаж или расходов не было.</p>
    :!periodComplete&&<p className="notice">Отчёты опубликованы за {reportedDays.size} из {dayCount} дн. Прибыль предварительная.</p>}
   {prior&&!prior.periodComplete&&<p className="notice">Для сравнения есть отчёты за {prior.reportedDays.size} из {prior.dayCount} дн. предыдущего периода.</p>}
-  {prior?.periodComplete&&inputs.loaded&&!prior.covered&&<p className="notice">Для сравнения прибыли и себестоимости не хватает {prior.complete?'себестоимости товаров':'детализации WB'} за предыдущий период.</p>}
-  {complete&&!covered&&inputs.loaded&&<p className="notice">Для расчёта чистой прибыли укажите себестоимость проданных или возвращённых товаров.</p>}
+  {!fifo.enabled&&prior?.periodComplete&&inputs.loaded&&!prior.covered&&<p className="notice">Для сравнения прибыли и себестоимости не хватает {prior.complete?'себестоимости товаров':'детализации WB'} за предыдущий период.</p>}
+  {!fifo.enabled&&complete&&!covered&&inputs.loaded&&<p className="notice">Для расчёта чистой прибыли укажите себестоимость проданных или возвращённых товаров.</p>}
   {reports.length>0&&!complete&&<p className="notice">По части отчётов ещё нет полной детализации WB.</p>}
  </>} metrics={reports.length>0&&metrics.map(metric=><Metric key={metric.label} {...metric}/>)}
  products={items.length>0&&<DigitizationSection title="Продажи и себестоимость по артикулам">
-  <Table rows={items} tableClassName="digitization-sales-table wb-cost-table" label="Продажи и себестоимость по артикулам" columns={[
+  <Table rows={fifo.enabled?[...grouped.values()]:items} tableClassName="digitization-sales-table wb-cost-table" label="Продажи и себестоимость по артикулам" columns={[
    ['nmId','Артикул WB'],['article','Артикул продавца'],['size','Размер'],['barcode','Баркод'],
    ['quantity','Продано за вычетом возвратов, шт',number],
-   ['cost','Себестоимость единицы, ₽',(_,row)=>field('costs',costKey(row),`Себестоимость ${row.article||row.nmId}, ${row.barcode||row.size}`)],
+   fifo.enabled?['fifo','FIFO за период, ₽',(_,row)=>money(fifo.current?.amounts?.get(String(row.nmId)))]:['cost','Себестоимость единицы, ₽',(_,row)=>field('costs',costKey(row),`Себестоимость ${row.article||row.nmId}, ${row.barcode||row.size}`)],
   ]}/>
  </DigitizationSection>}
  expenses={<DigitizationSection title="Налоги">

@@ -154,33 +154,45 @@ def bound_markets(data):
     return markets
 
 
+@router.get('/fifo-lots')
+def fifo_lots(request: Request):
+    return purchase_rows(request)
+
+
 @router.get('/purchases/{product_id}')
 def purchases(product_id: str, request: Request):
+    return purchase_rows(request, product_id)
+
+
+def purchase_rows(request, product_id=None):
     from . import main
     user = main.authenticated(request)['user_id']
     store = main.store
     rows = []
     with store.db() as db:
         db.execute('BEGIN')
-        _, data = workspace(store, db, user)
-        if product_id not in data.get('products', {}):
+        revision, data = workspace(store, db, user)
+        if product_id is not None and product_id not in data.get('products', {}):
             raise HTTPException(404, 'Товар не найден.')
         for sid, name, created, raw in db.execute(
                 'SELECT id,name,created_at,payload FROM purchase_shipments WHERE user_id=? ORDER BY created_at DESC',
                 (user,)):
             snapshot = store._decode_payload(raw)
             links = snapshot.get('catalogLinks', {})
-            if product_id not in links.values():
+            if product_id is not None and product_id not in links.values():
                 continue
             route = snapshot['data']['selectedRoute']
             for row in snapshot['calculated']['products']:
-                if links.get(row['id']) == product_id:
+                linked_id = links.get(row['id'])
+                if linked_id and (linked_id == product_id or (product_id is None and snapshot.get('receipt'))):
                     receipt = snapshot.get('receipt')
                     actual = receipt['lines'][row['id']] if receipt else None
                     rows.append(dict(id=sid, line=row['id'], name=name, created=created,
                                      quantity=row['quantity'], cost=row[route]['costPerUnit'],
                                      receivedOn=receipt['receivedOn'] if receipt else None, actual=actual))
-    return {'items': rows}
+                    if product_id is None:
+                        rows[-1]['product'] = linked_id
+    return {'items': rows, 'revision': revision} if product_id is None else {'items': rows}
 
 
 @router.get('')
