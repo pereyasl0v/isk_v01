@@ -18,15 +18,44 @@ test('titles, codes and suggestions never link listings without explicit groupin
  assert.equal(productLink(oz),'https://www.ozon.ru/product/77/');
  assert.ok(productLink(wb).endsWith('/1/detail.aspx'));
 });
-test('combine only common days, keep real zeros, count returns and orders independently',()=>{
+test('sales include days with one report, including actual zero, independently of orders',()=>{
  const v=metrics([oz,wb],'sales');
- assert.deepEqual(v.sales,[0,null,6]);
- assert.deepEqual(v.sold,{rate:3,count:2,total:6});
- assert.equal(v.ozon,2);assert.equal(v.wb,1);
+ assert.deepEqual(v.sales,[0,0,6]);
+ assert.deepEqual(v.sold,{rate:2,count:3,total:6});
+ assert.equal(v.ozon,4/3);assert.equal(v.wb,1);
  assert.equal(v.ordered.rate,4.5);
- assert.equal(v.stock,18);assert.equal(v.cover,6);
+ assert.equal(v.stock,18);assert.equal(v.cover,9);
  assert.equal(metrics([oz]).sold.count,3);
  assert.equal(metrics([oz,{...oz,sales:[0,1,1]}],'sales').rate,2);
+});
+test('159 days of Ozon and 115 days of WB retain all earlier sales in both modes',()=>{
+ const pair=[
+  {...oz,sales:[189,...Array(157).fill(0),414],orders:Array(159).fill(1)},
+  {...wb,sales:[...Array(44).fill(null),...Array(114).fill(0),59],orders:Array(159).fill(null)}
+ ];
+ const v=metrics(pair,'sales');
+ assert.deepEqual(v.sold,{total:662,count:159,rate:662/159});
+ assert.equal(v.ozon,603/159);
+ assert.equal(v.wb,59/115);
+ assert.equal(v.channels.wb.count,115);
+ assert.equal(v.channels.wb.points[0],null);
+ assert.equal(v.points[0],189);
+ assert.equal(v.points.at(-1),473);
+ assert.equal(v.cover,Math.floor(18*159/662));
+ assert.deepEqual(metrics(pair).sold,v.sold);
+ assert.equal(metrics(pair).ordered.total,null);
+});
+test('disjoint histories, returns and fully unknown days remain distinct',()=>{
+ const a={...oz,sales:[null,-2,null]},b={...wb,sales:[4,null,null]};
+ const v=metrics([a,b],'sales');
+ assert.deepEqual(v.points,[4,-2,null]);
+ assert.deepEqual(v.active,{total:2,count:2,rate:1});
+ assert.equal(v.ozon,-2);
+ assert.equal(v.wb,4);
+ assert.deepEqual(metrics([b,a],'sales').sales,v.sales);
+ const none={...wb,sales:[null,null,null]};
+ assert.equal(metrics([a,none],'sales').wb,null);
+ assert.equal(metrics([none,none],'sales').sold.total,null);
 });
 test('absent stock or no positive sales never produces a misleading forecast',()=>{
  assert.equal(metrics([{...oz,stock:null},wb]).stock,null);

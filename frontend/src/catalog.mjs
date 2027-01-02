@@ -46,7 +46,12 @@ export const found=(item,query)=>normalize(query).split(' ').every(word=>item.se
 const sum=items=>items.length&&items.every(n=>n!=null)?items.reduce((a,b)=>a+b,0):null;
 function series(cards,field){
  if(!cards.length)return [];
- return cards[0][field].map((_,i)=>sum(cards.map(c=>c[field][i])));
+ return cards[0][field].map((_,i)=>{
+  const values=cards.map(c=>c[field][i]);
+  // Net sales are additive even when one marketplace has no report.
+  // sum([]) stays unknown. Keep the existing common-day rule for orders.
+  return sum(field==='sales'?values.filter(v=>v!=null):values);
+ });
 }
 function stats(points){
  const known=points.filter(v=>v!=null);
@@ -73,9 +78,8 @@ export function metrics(cards,mode='orders'){
   const subset=cards.filter(c=>c.market===market);
   if(!subset.length)continue;
   const perMarket=series(subset,mode);
-  // Contributions in the list share the denominator of the selected metric.
-  const rate=stats(perMarket.map((v,i)=>points[i]==null?null:v)).rate;
-  channels[market]={points:perMarket,rate};
+  const measured=mode==='sales'?perMarket:perMarket.map((v,i)=>points[i]==null?null:v);
+  channels[market]={points:perMarket,...stats(measured)};
  }
  return {sales,orders,sold,ordered,channels,stock,points,active,mode,rate:active.rate,
   ozon:channels.ozon?.rate??null,wb:channels.wb?.rate??null,

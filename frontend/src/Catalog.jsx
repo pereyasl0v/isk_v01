@@ -67,13 +67,22 @@ function Coverage({info}){
  </div>;
 }
 
+function SalesCoverage({channels,days}){
+ const partial=Object.entries(channels)
+  .filter(([,data])=>data.count<days)
+  .map(([market,data])=>marketNames[market]+' '+data.count+' из '+days+' дн.');
+ return partial.length?<small className="cat-partial" title="Продажи по доступным отчётам каждой площадки">{partial.join(' · ')}</small>:null;
+}
+
 function Flow({info}){
  return <div className="cat-flow">
   <div className="cat-flow-head"><span/><span>Всего, шт.</span><span>Шт./сут.</span></div>
   {Object.entries(modes).map(([key,label])=>{
    const value=key==='orders'?info.ordered:info.sold;
    return <div className={info.mode===key?'current':''} key={key}>
-    <span>{label}{value.count<info.points.length&&<small>{value.count} из {info.points.length} дн.</small>}</span>
+    <span>{label}{key==='sales'&&info.mode==='sales'&&Object.keys(info.channels).length>1
+      ?<SalesCoverage channels={info.channels} days={info.points.length}/>
+      :value.count<info.points.length&&<small>{value.count} из {info.points.length} дн.</small>}</span>
     <span>{num(value.total)}</span><b>{num(value.rate)}</b>
    </div>;
   })}
@@ -325,7 +334,8 @@ export default function Catalog({api,updated,refreshing}){
        <button className="cat-link" onClick={e=>{e.stopPropagation();open(g.id,'Маркетплейсы')}}>
         <Link2 size={13}/>{linked(g)?'Связано':'Связать'}
        </button>
-       {g.cards.length>0&&g.active.count<data.days.length&&<small className="cat-partial" title="Среднее за дни с данными по всем выбранным карточкам">{g.active.count} из {data.days.length} дн.</small>}
+       {mode==='sales'?<SalesCoverage channels={g.channels} days={data.days.length}/>
+        :g.cards.length>0&&g.active.count<data.days.length&&<small className="cat-partial" title="Среднее за дни с данными по всем выбранным карточкам">{g.active.count} из {data.days.length} дн.</small>}
       </div>
      </td>
      <td>{num(g.ozon)}</td><td>{num(g.wb)}</td><td><strong>{num(g.rate)}</strong></td><td>{num(g.stock)}</td>
