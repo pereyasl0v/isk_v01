@@ -3,7 +3,7 @@ import ProductFinance from './ProductFinance';
 import Fifo from './Fifo';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {ArrowDown,ArrowUp,ChevronDown,Pencil,ExternalLink,Link2,Search,Unlink,X} from 'lucide-react';
-import {Link,useSearchParams} from 'react-router-dom';
+import {Link,useLocation,useNavigate,useSearchParams} from 'react-router-dom';
 import {displayDate} from './market/receipt.mjs';
 import ProductDetails from './ProductDetails';
 import {accountNames,closedRange,found,groups,marketNames,linked,linkChoices,metrics,num,productLink,shortDate} from './catalog.mjs';
@@ -272,7 +272,8 @@ function ProductDialog({item,all,accounts,days,close,save,initialTab,mode,setMod
        onClick={()=>commit(target?'merge':'rename')}>{target?(local?'Привязать карточку':'Объединить 2 карточки'):renamed?'Сохранить название':'Оставить отдельным товаром'}</button>
     </div>}
    </>}
-   {tab==='Финансы'&&<ProductFinance api={api} item={item} days={days} accounts={accounts}/>}
+   {tab==='Финансы'&&!hasCards&&<p className="cat-note">Нет связанных карточек маркетплейсов.</p>}
+   {tab==='Финансы'&&hasCards&&<ProductFinance api={api} item={item} days={days} accounts={accounts}/>}
    {tab==='Поставки'&&<Purchases api={api} id={item.id}/>}
    {tab==='Движение товара'&&<Fifo api={api} id={item.id} days={days}/>}
    {tab==='Документы и заметки'&&<ProductDetails key={item.id} embedded unsaved={unsaved} product={item.local?{account:"isk",id:item.id,group:item.id}:item.cards[0]}/>}
@@ -283,9 +284,14 @@ function ProductDialog({item,all,accounts,days,close,save,initialTab,mode,setMod
 
 
 export default function Catalog({api,updated,refreshing}){
- const [range,setRange]=useState(()=>closedRange(14));
- const [period,setPeriod]=useState(14);
- const [mode,setMode]=useState('orders');
+ const [params,setParams]=useSearchParams();
+ const location=useLocation(),navigate=useNavigate();
+ const date=params.get('day');
+ const finance=params.get('tab')==='finance'&&params.has('product')&&/^\d{4}-\d{2}-\d{2}$/.test(date)
+  &&Number.isFinite(Date.parse(date))&&new Date(date).toISOString().slice(0,10)===date&&date<=closedRange(1).to;
+ const [range,setRange]=useState(()=>finance?{from:date,to:date}:closedRange(14));
+ const [period,setPeriod]=useState(finance?0:14);
+ const [mode,setMode]=useState(finance?'sales':'orders');
  const unit=mode==='orders'?'Заказано / сут.':'Продано / сут.';
  const columns=[['name','Товар'],['ozon','Ozon',unit],['wb','WB',unit],['rate','Всего',unit],
   ['stock','На складе МП','Остаток, шт.'],['cover','Запас, дн.',basis(mode)]];
@@ -293,13 +299,13 @@ export default function Catalog({api,updated,refreshing}){
  const [query,setQuery]=useState(''),[market,setMarket]=useState('');
  const [data,setData]=useState(null),[error,setError]=useState('');
  const [sort,setSort]=useState({key:'name',direction:1});
- const [params,setParams]=useSearchParams();
  const [selected,select]=useState(()=>params.get('product'));
  function dismiss(){
+  if(finance&&location.state?.fromToday){navigate(-1);return}
   select(null);
   if(params.has('product'))setParams({}, {replace:true});
  }
- const [initialTab,setInitialTab]=useState('Обзор');
+ const [initialTab,setInitialTab]=useState(finance?'Финансы':'Обзор');
  function open(id,tab='Обзор'){setInitialTab(tab);select(id)}
  const [reload,setReload]=useState(0),[loading,setLoading]=useState(true);
  const [page,setPage]=useState(0);

@@ -16,13 +16,14 @@ import FirstSale from "./FirstSale";
 import React, {useEffect, useState, createContext, useContext, useRef} from 'react';
 import {createRoot} from 'react-dom/client';
 import {BrowserRouter, NavLink, Routes, Route, Navigate, useLocation, useNavigate} from 'react-router-dom';
-import {Boxes, LayoutDashboard, Package, Warehouse, Truck, Calculator, Plug, ListChecks, RefreshCw, ArrowUpRight, Search, Download, CircleCheck, AlertCircle, ArrowRight, LogOut, BarChart3, Plus, Users, ShieldCheck, Barcode, Menu, X, Clock3, ChevronDown, ReceiptText} from 'lucide-react';
+import {Boxes, CalendarDays, LayoutDashboard, Package, Warehouse, Truck, Calculator, Plug, ListChecks, RefreshCw, ArrowUpRight, Search, Download, CircleCheck, AlertCircle, ArrowRight, LogOut, BarChart3, Plus, Users, ShieldCheck, Barcode, Menu, X, Clock3, ChevronDown, ReceiptText} from 'lucide-react';
 import './style.css';
 import Replenishment from './Replenishment';
 import MarketPage from './market';
 import PurchaseShipments from './market/PurchaseShipments';
 import DigitizationCached from './DigitizationCached';
 import Catalog from './Catalog';
+import Today from './Today';
 import BarcodeGenerator from './BarcodeGenerator';
 import OverviewHeader from './OverviewHeader';
 import WbAnalytics from './WbAnalytics';
@@ -668,6 +669,7 @@ const ozonNav=[
  ['/stocks','Остатки Ozon',Warehouse],['/replenishment','Прогноз пополнения',Calculator],
 ];
 const sharedNav=[
+ ['/today','Сегодня',CalendarDays],
  ['/products','Товары',Package],
  ['/barcodes','Штрихкоды',Barcode],['/market-calculator','Расчёты',Calculator],
  ['/purchase-shipments','Поставки',Truck],['/expenses','Расходы',ReceiptText],['/connection','Мои кабинеты',Plug],
@@ -931,6 +933,7 @@ function App(){
      <Route path="/purchase-shipments/:shipmentId" element={<PurchaseShipments/>}/>
      <Route path="/purchase-shipments/:shipmentId/edit" element={<PurchaseShipments editing/>}/>
      <Route path="/wb/products" element={<Navigate to="/products" replace/>}/>
+     <Route path="/today" element={<Today key={me.user.id||me.user.username} api={api} refreshing={refreshing}/>}/>
      <Route path="/products" element={<Catalog key={me.user.id||me.user.username} api={api}
       updated={inv?.at+'|'+wbAnalytics.data?.stocks?.at+'|'+wbAnalytics.data?.activity?.at+'|'+digi?.at}
       refreshing={refreshing}/>}/>

@@ -3,7 +3,7 @@ import {Calculator,RefreshCw} from 'lucide-react';
 import {closedRange,marketNames,num} from './catalog.mjs';
 import {displayDate,moscowToday} from './market/receipt.mjs';
 import {financeHistory} from './fifo-finance.mjs';
-import {combinedFinance,itemFinance} from './product-finance.mjs';
+import {combinedFinance,itemFinance,taxRate} from './product-finance.mjs';
 import './productFinance.css';
 
 const money=n=>n==null?'—':num(n/100)+' ₽';
@@ -19,11 +19,6 @@ const optional=['penalties','processing','other','adjustments','compensation'];
 const format=(key,value)=>key==='units'?num(value):['margin','roi'].includes(key)?pct(value):money(value);
 const tone=n=>n<0?'negative':n>0?'positive':'';
 const path=card=>'/catalog/finance/'+card.market+'/'+encodeURIComponent(card.account);
-function taxRate(account){
- try{return Number(JSON.parse(localStorage.getItem('isk-digitization-settings-'+account.label))?.taxRate??6)}
- catch{return 6}
-}
-
 function Breakdown({rows}){
  return <details className="pf-method"><summary>Как рассчитана прибыль</summary>
   <p>Из реализации вычитаем себестоимость, удержания и налог. Учитываем компенсации. Маржинальность считаем от реализации, ROI — от себестоимости продаж.</p>
