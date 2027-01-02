@@ -342,6 +342,8 @@ def summarize_finance(reports, details):
     if any(r.get('currency') != 'RUB' for r in reports):
         raise WildberriesApiError('В выбранном периоде есть отчёты в валюте, отличной от RUB.')
     items = defaultdict(int)
+    by_article = defaultdict(lambda: defaultdict(int))
+    shared_ads = 0
     loaded = set()
     seen = set()
     for row in details:
@@ -352,6 +354,22 @@ def summarize_finance(reports, details):
         seen.add(key)
         loaded.add(report_id)
         document = str(row.get('docTypeName') or '').strip().casefold()
+        code = str(row.get('nmId') or '0')
+        reason = str(row.get('bonusTypeName') or '').casefold()
+        is_ad = 'реклам' in reason or 'продвижен' in reason
+        if code == '0' and is_ad:
+            shared_ads += int(round(decimal(row.get('deduction')) * 100))
+        if code != '0':
+            money = by_article[code]
+            sign = -1 if document == 'возврат' else 1
+            for field, key in [('gross', 'retailAmount'), ('transfer', 'forPay'),
+                               ('commission', 'ppvzSalesCommission'), ('acquiring', 'acquiringFee')]:
+                money[field] += sign * int(round(decimal(row.get(key)) * 100))
+            for field, key in [('delivery', 'deliveryService'), ('storage', 'paidStorage'),
+                               ('processing', 'paidAcceptance'), ('other', 'penalty')]:
+                money[field] += int(round(decimal(row.get(key)) * 100))
+            money['ads' if is_ad else 'other'] += int(round(decimal(row.get('deduction')) * 100))
+            money['other'] -= int(round(decimal(row.get('additionalPayment')) * 100))
         if document in {'продажа', 'возврат'}:
             item = (str(row.get('nmId') or ''), str(row.get('vendorCode') or ''),
                     str(row.get('techSize') or ''), str(row.get('sku') or ''))
@@ -359,6 +377,7 @@ def summarize_finance(reports, details):
     fields = {'sales': 'retailAmountSum', 'for_pay': 'forPaySum', 'delivery': 'deliveryServiceSum',
               'storage': 'paidStorageSum', 'processing': 'paidAcceptanceSum', 'payable': 'bankPaymentSum'}
     return {
+        'by_article': {k: dict(v) for k, v in by_article.items()}, 'shared_ads': shared_ads,
         'reports': [{'id': str(r['reportId']), 'start': r['dateFrom'][:10], 'end': r['dateTo'][:10],
                      'type': r.get('reportType'), 'detail': int(r['reportId']) in loaded,
                      **{key: rubles(decimal(r[field])) for key, field in fields.items()}} for r in reports],

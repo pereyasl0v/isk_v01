@@ -1,0 +1,32 @@
+.pf{font-size:13px;font-variant-numeric:tabular-nums;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.pf-tools,.pf-tools span,.pf-alert{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pf-tools span{margin-right:auto;font-size:12px;color:#51695e}
+.cat .pf-tools select,.cat .pf-tools button,.cat .pf-alert button{font-size:12px;height:33px;width:auto;padding:6px 10px;border:1px solid #dfe7e2;border-radius:8px;background:white;color:#205744}
+.pf-totals{display:grid;grid-template-columns:1.2fr 1fr 1fr;text-align:right;padding:15px 16px;gap:10px;background:#eff7f3;border-radius:12px;color:#426052;font-size:12px}
+.pf-totals>div:first-child{text-align:left}
+.pf-totals b{display:block;font-size:21px;letter-spacing:-.4px;margin-top:3px;color:#234039}
+.pf .positive{color:#116348;font-weight:650}
+.pf .negative{color:#b33429;font-weight:650}
+.pf-scroll{overflow:auto}
+.pf-scroll table{border-collapse:collapse;min-width:0;width:100%;margin:0;font:inherit}
+.pf-scroll :is(th,td){position:static;background:white;text-align:right;padding:7px 10px;color:#243f34;border-bottom:1px solid #e8eee9;white-space:nowrap;font-weight:500;font-size:13px}
+.pf-scroll th:first-child{text-align:left;width:42%;color:#52695f;white-space:normal}
+.pf-scroll thead th{padding-block:10px}
+.pf-scroll .pf-profit :is(th,td){font-weight:700;background:#f3f8f5}
+.pf-dot{display:inline-block;background:#bd852d;width:6px;height:6px;border-radius:50%;margin:0 6px 2px 0}
+.pf-alert{color:#81540f;background:#fff7e6;border-radius:10px;font-size:12px;padding:10px}
+.pf-alert button{margin-left:auto}
+.pf-method{font-size:12px;color:#566c61;line-height:1.5}
+.pf-method summary{cursor:pointer;font-weight:600;color:#1c604b;padding:5px 0}
+.pf-method p{margin:6px 0}
+.pf-method>div{border-top:1px solid #e2ebe5;padding:10px 0}
+.pf-method>div>div{display:flex;justify-content:space-between}
+@media(max-width:600px){
+ .pf-tools span{width:100%}
+ .cat .pf-tools select{flex:1}
+ .pf-totals{padding:10px;grid-template-columns:1fr 1fr;text-align:left}
+ .pf-totals>div:first-child{grid-column:span 2}
+ .pf-totals b{font-size:17px}
+ .pf-scroll :is(th,td){padding:8px 3px;font-size:11px}
+ .pf-scroll th:first-child{width:35%}
+}

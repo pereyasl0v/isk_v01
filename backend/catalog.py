@@ -12,9 +12,11 @@ from .wb_fbs_tracking import active_orders, start_day
 from .wb_stock_history import history as stock_history
 from .first_sale import confirmed_dates
 from .legacy import MOSCOW_TZ
+from .product_finance import router as finance_router
 from .sales_finance import add_financial_sales
 
 router = APIRouter(prefix='/api/catalog')
+router.include_router(finance_router)
 
 
 @router.get('/wb-history/{account_id}/{sku}')
