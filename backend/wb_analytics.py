@@ -6,6 +6,7 @@ from threading import Lock
 from time import monotonic, sleep
 
 from .legacy import MOSCOW_TZ
+from .catalog_movement import wb_pending
 from .wildberries import Wildberries, WildberriesApiError
 
 FINANCE = 'https://finance-api.wildberries.ru/api/finance/v1/sales-reports'
@@ -26,20 +27,23 @@ class AnalyticsClient(Wildberries):
         self.last_request = {}
 
     def fetch(self, url, category, response_type=list, *, body=None, params=None, interval=60):
+        limit_key = url
+        if '/api/v1/supplies' in url:
+            limit_key = 'wb-supplies-goods' if url.endswith('/goods') else 'wb-supplies-list'
         if self.store:
-            delay = self.store.reserve_wb_request(self.account_id, url, interval)
+            delay = self.store.reserve_wb_request(self.account_id, limit_key, interval)
         else:
-            delay = interval - (monotonic() - self.last_request.get(url, float('-inf')))
+            delay = interval - (monotonic() - self.last_request.get(limit_key, float('-inf')))
         if delay > 0:
             sleep(delay)
-        self.last_request[url] = monotonic()
+        self.last_request[limit_key] = monotonic()
         try:
             return self._request(url, f'Для этого запроса WB нужен доступ «{category}».',
                                  response_type, operation='загрузить аналитику', body=body,
                                  params=params, allow_empty=True)
         except WildberriesApiError as exc:
             if self.store and exc.status_code == 429:
-                self.store.postpone_wb_request(self.account_id, url, exc.retry_after)
+                self.store.postpone_wb_request(self.account_id, limit_key, exc.retry_after)
             raise
 
     def finance(self, start, end):
@@ -111,6 +115,11 @@ class AnalyticsClient(Wildberries):
             # Names are supplementary. A rate limit here must not discard the stocks.
             products = {}
         result = {'rows': rows, 'products': products}
+        try:
+            result['pending_fbw'] = wb_pending(self.fetch)
+        except (WildberriesApiError, ValueError, TypeError, KeyError, AttributeError):
+            # Optional supply permission must never block the stock snapshot.
+            result['pending_fbw'] = None
         try:
             result['catalog'] = self.product_cards()
             result['products'].update({card['id']: card['name'] or card['offer_id'] or card['id'] for card in result['catalog']})

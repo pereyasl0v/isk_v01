@@ -149,3 +149,9 @@ dialog.cat-dialog.product-modal{margin:auto;padding:0;width:min(788px,96vw);max-
  .cat-modebar .cat-switch button{white-space:nowrap;justify-content:center}
 }
 .cat .cat-link.cat-history{background:#e8f4ed;color:#176047;border-radius:6px;padding:3px 7px;font-size:11px;font-weight:600}
+.cat-listing .cat-movement{display:grid;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid #e6ede8;color:#50665d;font-size:12px;font-variant-numeric:tabular-nums}
+.cat-movement>div{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:0 6px}
+.cat-movement>div:first-child{font-size:11px;color:#62766b}
+.cat-movement strong{color:#253f34;font-size:13px}
+.cat-movement .cat-in-circulation{padding:9px 7px;background:#eff7f3;border-radius:8px;color:#17543e}
+.cat-movement .cat-in-circulation strong{color:inherit;font-size:15px}

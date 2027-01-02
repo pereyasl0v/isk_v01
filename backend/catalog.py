@@ -7,6 +7,7 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from .catalog_movement import movement, movement_index
 from .first_sale import confirmed_dates
 from .legacy import MOSCOW_TZ
 from .sales_finance import add_financial_sales
@@ -44,7 +45,7 @@ def sources(store, accounts):
             add(row.get('id') or row.get('product_id'), name=row.get('name'),
                 offer_id=row.get('offer_id'), barcodes=row.get('barcodes'),
                 sku=str(row.get('sku') or ''))
-        balances, seller, transit = Counter(), Counter(), Counter()
+        balances, seller = Counter(), Counter()
         rows = stocks.get('rows' if wb else 'analytics')
         for row in rows or []:
             if wb:
@@ -52,15 +53,15 @@ def sources(store, accounts):
                 target[str(row['nmId'])] += int(row['quantity'])
             else:
                 balances[str(row['sku'])] += int(row['available_stock_count'])
-                transit[str(row['sku'])] += int(row.get('transit_stock_count') or 0)
         for row in stocks.get('fbs_stocks') or []:
             seller[str(row['sku'])] += max(0, int(row.get('free_stock') or 0))
+        grouped = movement_index(rows, wb)
         for card in cards.values():
             sku = card['id'] if wb else card.get('sku')
             card['name'] = card.get('name') or card.get('offer_id') or card['id']
             known = rows is not None and sku and (wb or sku in balances)
             card['stock'] = balances[sku] if known else None
-            card['transit'] = transit[sku] if known and not wb else None
+            card.update(movement(grouped.get(sku), wb, sku, stocks.get('pending_fbw')))
             has_fbs = rows is not None if wb else stocks.get('fbs_stock_quantity') is not None
             card['seller'] = seller[sku] if has_fbs and sku else None
         yield account, scope, stocks, activity, list(cards.values())

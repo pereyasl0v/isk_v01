@@ -64,7 +64,7 @@ function Coverage({info}){
   <div><small>Запас {basis(info.mode)}</small>
    <strong>{num(n)}{n!=null&&<span> {suffix}</span>}</strong>
   </div>
-  <div className="cat-onhand"><small>На складе МП</small><strong>{num(info.stock)}{info.stock!=null&&<span> шт.</span>}</strong></div>
+  <div className="cat-onhand"><small>Доступно на МП</small><strong>{num(info.stock)}{info.stock!=null&&<span> шт.</span>}</strong></div>
  </div>;
 }
 
@@ -98,6 +98,22 @@ function Stats({cards,days,mode}){
  </>;
 }
 
+function Movement({card,wb}){
+ const parts=[
+  ['К покупателям',card.toBuyer],
+  ['Возвращается на склад',card.fromBuyer],
+  [wb?'На приёмке WB':'В пути на FBO',card.transit],
+ ];
+ const counts=[card.stock,...parts.map(([,n])=>n)];
+ const total=counts.every(Number.isFinite)?counts.reduce((a,b)=>a+b,0):null;
+ return <section className="cat-movement" aria-label="Движение на маркетплейсе">
+  <div><b>{wb?'FBW':'FBO'} · Движение</b><span>Шт.</span></div>
+  {parts.map(([label,count])=><div key={label}><span>{label}</span>
+   <strong title={count==null?'Нет данных от площадки':undefined}>{num(count)}</strong></div>)}
+  <div className="cat-in-circulation"><b>Всего в обороте МП</b><strong>{num(total)}</strong></div>
+ </section>;
+}
+
 function Listing({card,account,detach,disabled,mode}){
  const href=productLink(card);
  const info=metrics([card],mode);
@@ -108,7 +124,6 @@ function Listing({card,account,detach,disabled,mode}){
   [wb?'Артикул WB':'Код Ozon',card.id],
   ['SKU',card.sku],['Штрихкоды',card.barcodes?.join(', ')],
   ['На складе продавца (FBS)',card.seller!=null?num(card.seller)+' шт.':'—'],
-  ['В пути на FBO',!wb&&card.transit!=null?num(card.transit)+' шт.':null],
   ['Остатки обновлены',account.updated?new Date(account.updated).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',dateStyle:'short',timeStyle:'short'})+' МСК':'—'],
  ];
  return <section className={'cat-listing '+card.market}>
@@ -119,6 +134,7 @@ function Listing({card,account,detach,disabled,mode}){
   </header>
   <Coverage info={info}/>
   <Flow info={info}/>
+  <Movement card={card} wb={wb}/>
   <details>
    <summary><ChevronDown size={15}/> Подробнее</summary>
    <dl>{details.filter(([,v])=>v).map(([label,v])=><div key={label}><dt>{label}</dt><dd>{v}</dd></div>)}</dl>
